@@ -1,0 +1,2210 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Détenir</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/themes.css">
+</head>
+<body>
+
+<div class="app" id="app"><div class="loading">Chargement…</div></div>
+<div class="toast" id="toast"></div>
+
+<script src="js/ui-core.js"></script>
+<script src="js/api.js"></script>
+<script src="js/components/themes.js"></script>
+<script src="js/components/visuals.js"></script>
+<script src="js/components/navigation.js"></script>
+<script src="js/components/markdown-viewer.js"></script>
+<script src="js/components/metadata-preview.js"></script>
+<script src="js/views/home.js"></script>
+<script src="js/views/create.js"></script>
+<script src="js/views/console.js"></script>
+<script>
+const COMP_GROUPS = [
+  {key:'fondamental', label:'Jeu'},
+  {key:'officiel', label:'Bonus officiels'},
+  {key:'documentaire', label:'Documentation'},
+  {key:'media', label:'Médias'},
+  {key:'communautaire', label:'Mods'},
+  {key:'memoire', label:'Bonus'},
+];
+
+const PARAMETRES_DEFAUT = {
+  comportement_drm: 'ignorer',
+  support_materialisation: '',
+  theme: 'sable',
+  mode_versions: 'deduplique',
+  third_party: { arrr_enabled: false, warning_acknowledged: false, steamless: { enabled: false, executable_path: null }, steamautocrack: { enabled: false, executable_path: null } },
+  validation: {
+    coherence: true,
+    provenance: true,
+    completude: true,
+    integrite: true,
+    contenu_minimal: true,
+  }
+};
+
+function fusionnerParametres(parametres = {}) {
+  const tiers = parametres.third_party || {};
+  return {
+    ...PARAMETRES_DEFAUT,
+    ...parametres,
+    validation: { ...PARAMETRES_DEFAUT.validation, ...(parametres.validation || {}) },
+    third_party: {
+      ...PARAMETRES_DEFAUT.third_party,
+      ...tiers,
+      steamless: { ...PARAMETRES_DEFAUT.third_party.steamless, ...(tiers.steamless || {}) },
+      steamautocrack: { ...PARAMETRES_DEFAUT.third_party.steamautocrack, ...(tiers.steamautocrack || {}) },
+    },
+  };
+}
+
+const CRITERES_VALIDATION = [
+  ['coherence', 'Cohérence'],
+  ['provenance', 'Provenance'],
+  ['completude', 'Complétude'],
+  ['integrite', 'Intégrité'],
+  ['contenu_minimal', 'Contenu minimal'],
+];
+
+const UI = DetenirUI.components;
+const CONSOLE_EXTERNE = window.location.hash === '#console-externe';
+
+let state = DetenirUI.createState({
+  view: 'home',
+  items: [],
+  orphans: [],
+  audits: {},
+  versions: {},
+  parametres: JSON.parse(JSON.stringify(PARAMETRES_DEFAUT)),
+  loading: null,
+  demoOperations: {},
+  draft: null,
+  selectedExemplar: null,
+  filterStatut: 'all',
+  searchQuery: '',
+  versionDetails: {},
+  analyseIndependante: { dossier: null, plan: null, thirdPartyResult: null },
+  materialisation: { itemId: '', destination: '', preparation: null, resultat: null },
+  recuperations: [],
+  diagnostic: null,
+  resumeSante: null,
+  documentLecteur: null,
+  metadataPanel: null,
+  console: DetenirConsoleView.createState({ external: CONSOLE_EXTERNE }),
+  thirdPartyStatus: { tools: [] },
+  thirdPartyStagings: [],
+  collectionError: null,
+  cacheMaintenance: null,
+  cacheSize: null,
+  aboutInfo: null,
+});
+
+// Persistance pour le mock navigateur
+function loadLocalItems() {
+  try {
+    const raw = localStorage.getItem('detenir_collection');
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveLocalItems(items) {
+  try {
+    localStorage.setItem('detenir_collection', JSON.stringify(items));
+  } catch (e) {
+    console.error("Erreur de sauvegarde locale:", e);
+  }
+}
+
+// API navigateur de démonstration, utilisée uniquement hors de pywebview.
+// Le fallback navigateur est défini dans js/api.js.
+
+let browserApi = null;
+
+// Point d’accès unique à l’API réelle ou à son équivalent navigateur.
+function getApi() {
+  return DetenirUI.resolveApi(window.pywebview, () => {
+    if (!browserApi) browserApi = createBrowserApi();
+    return browserApi;
+  });
+}
+
+// Échappement HTML sécurisé
+function esc(s) {
+  return (s || '').toString().replace(/[&<>"']/g, m => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[m]));
+}
+
+function toast(msg, variant = '') {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.toggle('error', variant === 'error');
+    t.classList.add('show');
+    setTimeout(() => {
+      t.classList.remove('show', 'error');
+    }, 2800);
+}
+
+function prochainRendu() {
+  return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+
+function appliquerTheme(theme) {
+  return DetenirThemes.apply(theme);
+}
+
+function commencerChargement(titre, retour) {
+  state.loading = { titre, retour, actuel: 0, total: 1, logs: [] };
+  go('loading');
+}
+
+function echouerChargement(texte) {
+  if (!state.loading) return;
+  state.loading.erreur = texte;
+  state.loading.logs.push({ texte, erreur: true });
+  render();
+}
+
+window.ajouterLogEtape = function(texte, etapeActuelle, etapeTotale) {
+  if (!state.loading) return;
+  state.loading.actuel = Number(etapeActuelle) || state.loading.actuel;
+  state.loading.total = Number(etapeTotale) || state.loading.total;
+  state.loading.logs.push({ texte: String(texte), erreur: /^Échec/.test(String(texte)) });
+  if (state.view === 'loading') render();
+};
+
+async function suivreOperation(operation) {
+  const api = getApi();
+  let logsDejaAffiches = 0;
+  while (true) {
+    const statut = await api.get_operation_status(operation.id);
+    const nouveauxLogs = (statut.logs || []).slice(logsDejaAffiches);
+    nouveauxLogs.forEach(log => ajouterLogEtape(log.texte, log.etape_actuelle, log.etape_totale));
+    logsDejaAffiches += nouveauxLogs.length;
+
+    if (statut.statut === 'terminee') return statut.resultat;
+    if (statut.statut === 'echec' || statut.statut === 'inconnue') {
+      return statut.resultat || { erreur: 'La tâche de fond est introuvable.', succes: false };
+    }
+    await new Promise(resolve => setTimeout(resolve, 120));
+  }
+}
+
+function afficherModaleDoublon(doublon) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.style.cssText = `
+      position:fixed; inset:0; background:rgba(32,36,31,0.55);
+      display:flex; align-items:center; justify-content:center; z-index:1000; padding:24px;
+    `;
+    overlay.innerHTML = `
+      <div style="background:var(--paper-raised); border:1px solid var(--line); border-radius:2px;
+                  max-width:380px; width:100%; padding:22px; box-shadow:0 10px 30px rgba(0,0,0,0.25);">
+        <div style="font-family:var(--font-display); font-size:18px; font-weight:600; margin-bottom:8px;">
+          Exemplaire déjà existant
+        </div>
+        <div style="font-size:13px; color:var(--ink-soft); line-height:1.5; margin-bottom:20px;">
+          « ${esc(doublon.titre)} » fait déjà partie de ta collection. Que veux-tu faire ?
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <button id="modale-remplacer" style="padding:12px; background:var(--ink); color:var(--paper);
+                  border:none; border-radius:2px; font-weight:600; font-size:13px;">
+            Remplacer l'exemplaire existant
+          </button>
+          <button id="modale-copie" style="padding:12px; background:var(--paper-raised); color:var(--ink);
+                  border:1px solid var(--line); border-radius:2px; font-size:13px;">
+            Conserver les deux (créer une copie)
+          </button>
+          <button id="modale-annuler" style="padding:10px; background:none; color:var(--ink-soft);
+                  border:none; font-size:12px;">
+            Annuler
+          </button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const fermer = (choix) => { document.body.removeChild(overlay); resolve(choix); };
+    overlay.querySelector('#modale-remplacer').onclick = () => fermer('remplacer');
+    overlay.querySelector('#modale-copie').onclick = () => fermer('garder_deux');
+    overlay.querySelector('#modale-annuler').onclick = () => fermer('annuler');
+    overlay.onclick = (e) => { if (e.target === overlay) fermer('annuler'); };
+  });
+}
+
+const TYPES_MODIFICATION = [
+  ['mise_a_jour_officielle', 'Mise à jour officielle'],
+  ['correctif_officiel', 'Correctif officiel'],
+  ['ajout_documentaire', 'Ajout documentaire'],
+  ['ajout_communautaire', 'Ajout communautaire'],
+  ['memoire_joueur', 'Mémoire du joueur'],
+  ['configuration_locale', 'Configuration locale'],
+  ['renommage_deplacement', 'Renommage ou déplacement'],
+  ['suppression_volontaire', 'Suppression volontaire'],
+  ['autre_volontaire', 'Autre changement volontaire'],
+];
+
+function creerOverlay(contenu) {
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(32,36,31,.62);display:flex;align-items:center;justify-content:center;z-index:1000;padding:20px;';
+  overlay.innerHTML = `<div style="background:var(--paper-raised);border:1px solid var(--line);max-width:520px;width:100%;max-height:86vh;overflow:auto;padding:22px;box-shadow:0 10px 30px rgba(0,0,0,.28);">${contenu}</div>`;
+  document.body.appendChild(overlay);
+  return overlay;
+}
+
+function choisirModeVersion(titre = 'Créer un point de restauration') {
+  return new Promise(resolve => {
+    const modeDefaut = state.parametres.mode_versions || 'deduplique';
+    const overlay = creerOverlay(`
+      <h3 style="margin-top:0;">${esc(titre)}</h3>
+      <label class="choice-row"><input type="radio" name="modal-mode" value="deduplique" ${modeDefaut === 'deduplique' ? 'checked' : ''}/><span><strong>Dédupliqué</strong><br><small>Économise l’espace en partageant les fichiers identiques.</small></span></label>
+      <label class="choice-row"><input type="radio" name="modal-mode" value="complete" ${modeDefaut === 'complete' ? 'checked' : ''}/><span><strong>Copie complète</strong><br><small>Crée une copie autonome de tout le bag.</small></span></label>
+      <button type="button" class="primary-btn" data-confirm>Continuer</button>
+      <button type="button" class="secondary-btn" data-cancel>Annuler</button>`);
+    const fermer = valeur => { document.body.removeChild(overlay); resolve(valeur); };
+    overlay.querySelector('[data-confirm]').onclick = () => {
+      const choix = overlay.querySelector('input[name="modal-mode"]:checked');
+      fermer(choix ? choix.value : modeDefaut);
+    };
+    overlay.querySelector('[data-cancel]').onclick = () => fermer(null);
+  });
+}
+
+function classifierModifications(rapport) {
+  return new Promise(resolve => {
+    const versionsExistantes = state.versions[rapport.exemplaire_id]?.nombre || 0;
+    const changements = [
+      ...(rapport.manquants || []).map(chemin => ({ chemin, nature: 'Fichier supprimé' })),
+      ...(rapport.modifies || []).map(chemin => ({ chemin, nature: 'Fichier modifié' })),
+      ...(rapport.supplementaires || []).map(chemin => ({ chemin, nature: 'Fichier ajouté' })),
+      ...(rapport.tags_manquants || []).map(chemin => ({ chemin, nature: 'Document de contrôle supprimé' })),
+      ...(rapport.tags_modifies || []).map(chemin => ({ chemin, nature: 'Document de contrôle modifié' })),
+      ...(rapport.tags_supplementaires || []).map(chemin => ({ chemin, nature: 'Document de contrôle ajouté' })),
+      ...(rapport.deplacements || []).map(item => ({
+        chemin: `${item.ancien} → ${item.nouveau}`,
+        nature: 'Renommage ou déplacement'
+      })),
+    ];
+    const lignes = changements.map((changement, index) => {
+      const suggestion = changement.nature === 'Renommage ou déplacement'
+        ? 'renommage_deplacement'
+        : changement.nature.includes('supprimé')
+          ? 'suppression_volontaire'
+          : changement.nature.includes('Document')
+            ? 'ajout_documentaire'
+            : 'autre_volontaire';
+      const options = TYPES_MODIFICATION.map(([valeur, label]) => `<option value="${valeur}" ${valeur === suggestion ? 'selected' : ''}>${esc(label)}</option>`).join('');
+      return `
+      <div class="field">
+        <label>${esc(changement.nature)} — ${esc(changement.chemin)}</label>
+        <select data-classification="${index}" style="width:100%;padding:9px;background:var(--paper-raised);color:var(--ink);border:1px solid var(--line);">${options}</select>
+      </div>`;
+    }).join('');
+    const overlay = creerOverlay(`
+      <h3 style="margin-top:0;">Approuver les modifications</h3>
+      <div class="screen-sub">Chaque changement doit recevoir une catégorie. L’état actuel deviendra la nouvelle référence BagIt.</div>
+      ${versionsExistantes ? '' : '<div class="notice">Aucune version antérieure n’existe : les anciens octets ne pourront pas être restaurés. L’approbation créera la première version à partir de l’état actuel.</div>'}
+      ${lignes}
+      <div class="field"><label for="approval-note">Justification</label><textarea id="approval-note" style="width:100%;min-height:72px;padding:9px;background:var(--paper-raised);color:var(--ink);border:1px solid var(--line);" placeholder="Pourquoi ces changements sont-ils acceptés ?"></textarea></div>
+      <div class="settings-label">Stockage de la nouvelle version</div>
+      <label class="choice-row"><input type="radio" name="approval-mode" value="deduplique" ${(state.parametres.mode_versions || 'deduplique') === 'deduplique' ? 'checked' : ''}/><span>Dédupliqué</span></label>
+      <label class="choice-row"><input type="radio" name="approval-mode" value="complete" ${state.parametres.mode_versions === 'complete' ? 'checked' : ''}/><span>Copie complète</span></label>
+      <button type="button" class="primary-btn" data-confirm>Approuver</button>
+      <button type="button" class="secondary-btn" data-cancel>Annuler</button>`);
+    const fermer = valeur => { document.body.removeChild(overlay); resolve(valeur); };
+    overlay.querySelector('[data-confirm]').onclick = () => {
+      const classifications = {};
+      changements.forEach((changement, index) => {
+        classifications[changement.chemin] = overlay.querySelector(`[data-classification="${index}"]`).value;
+      });
+      fermer({
+        classifications,
+        note: overlay.querySelector('#approval-note').value.trim(),
+        mode: overlay.querySelector('input[name="approval-mode"]:checked').value,
+      });
+    };
+    overlay.querySelector('[data-cancel]').onclick = () => fermer(null);
+  });
+}
+
+function choisirVersion(versions) {
+  return new Promise(resolve => {
+    const boutons = [...versions].reverse().map(version => `
+      <button type="button" class="secondary-btn" data-version-id="${esc(version.id)}">
+        ${esc(new Date(version.cree_le).toLocaleString())} — ${esc(version.raison || 'Version')} — ${version.mode === 'complete' ? 'copie complète' : 'dédupliquée'}
+      </button>`).join('');
+    const overlay = creerOverlay(`
+      <h3 style="margin-top:0;">Restaurer une version</h3>
+      <div class="notice">L’état actuel sera remplacé. Cette opération utilise uniquement une version préalablement vérifiée.</div>
+      ${boutons || '<div class="empty">Aucune version disponible.</div>'}
+      <button type="button" class="secondary-btn" data-cancel>Annuler</button>`);
+    const fermer = valeur => { document.body.removeChild(overlay); resolve(valeur); };
+    overlay.querySelectorAll('[data-version-id]').forEach(button => {
+      button.onclick = () => fermer(button.getAttribute('data-version-id'));
+    });
+    overlay.querySelector('[data-cancel]').onclick = () => fermer(null);
+  });
+}
+
+function statusLabel(s) {
+  return s === 'full' ? 'Détenable' : s === 'part' ? 'Partiel' : 'Non détenable';
+}
+
+function metadataUI(item) {
+  return item && typeof item.metadata_ui === 'object' ? item.metadata_ui : {};
+}
+
+function metadataField(item, field, fallback = '') {
+  const fields = metadataUI(item).fields || {};
+  return fields[field] !== undefined && fields[field] !== null && fields[field] !== ''
+    ? fields[field]
+    : fallback;
+}
+
+function metadataCoverOptions(item, provenance = '') {
+  const metadata = metadataUI(item);
+  const artwork = metadata.artwork && typeof metadata.artwork === 'object' ? metadata.artwork : {};
+  return {
+    provenance,
+    src: metadata.cover_data_url,
+    type: artwork.type,
+    width: artwork.width,
+    height: artwork.height,
+    aspectRatio: artwork.aspect_ratio,
+  };
+}
+
+function metadataText(value) {
+  if (Array.isArray(value)) return value.join(', ');
+  if (value && typeof value === 'object') return Object.entries(value).map(([key, item]) => `${key}: ${item}`).join(' · ');
+  return value || '';
+}
+
+const consoleController = DetenirConsoleView.createController({
+  getState: () => state.console,
+  isActive: () => state.view === 'console',
+  getApi,
+  render,
+  toast,
+});
+
+async function actualiserTailleCache(afficher = true) {
+  try {
+    const resultat = await getApi().get_cache_size();
+    state.cacheSize = resultat && resultat.succes ? resultat : { succes: false };
+  } catch (_error) {
+    state.cacheSize = { succes: false };
+  }
+  if (afficher && ['maintenance', 'parametres'].includes(state.view)) render();
+  return state.cacheSize;
+}
+
+function go(view) {
+  if (view !== 'console') consoleController.stop();
+  const chargerCache = ['maintenance', 'parametres'].includes(view) && state.view !== view;
+  if (chargerCache) state.cacheSize = { loading: true };
+  DetenirUI.navigate(state, view, render);
+  if (view === 'console') consoleController.start();
+  if (chargerCache) void actualiserTailleCache();
+}
+
+async function rechercherPourPanelMetadata(panel, forcer = false) {
+  try {
+    const result = await getApi().rechercher_metadonnees(panel.identity, forcer);
+    if (state.metadataPanel !== panel) return;
+    if (!result || !result.succes) throw new Error(result?.erreur || 'recherche impossible');
+    panel.search = result;
+    panel.phase = 'matches';
+    render();
+  } catch (error) {
+    if (state.metadataPanel !== panel) return;
+    panel.phase = 'error';
+    panel.error = String(error);
+    render();
+  }
+}
+
+async function commencerEnrichissement(context, identity) {
+  const panel = { phase: 'searching', context, identity };
+  state.metadataPanel = panel;
+  render();
+  await rechercherPourPanelMetadata(panel, false);
+}
+
+function retour(fallback = 'home') {
+  if (state.view === 'console') consoleController.stop();
+  DetenirUI.back(state, fallback, render);
+}
+async function validerEtConstruire(plan) {
+  try {
+    const api = getApi();
+
+    // Recherche d'un exemplaire déjà existant
+    const doublon = await api.rechercher_doublon(plan);
+
+    if (doublon) {
+
+        const choix = await afficherModaleDoublon(doublon);
+
+        if (choix === "remplacer") {
+            const operation = await api.demarrer_construction(plan, null, null, doublon.id);
+            const resultat = await suivreOperation(operation);
+
+            if (resultat && resultat.succes) toast("Exemplaire mis à jour.");
+
+            return resultat;
+
+        } else if (choix === "garder_deux") {
+
+            plan.oeuvre.titre += " (Copie)";
+
+            const operation = await api.demarrer_construction(plan);
+            const resultat = await suivreOperation(operation);
+
+            if (resultat && resultat.succes) toast("Nouvelle copie créée.");
+
+            return resultat;
+
+        } else {
+
+            toast("Création annulée.");
+
+            return null;
+
+        }
+
+    }
+
+    const operation = await api.demarrer_construction(plan);
+    return await suivreOperation(operation);
+  } catch (error) {
+    console.error('Erreur de construction :', error);
+    return {
+      succes: false,
+      validation: [{ ok: false, nom: 'Erreur de communication', detail: String(error) }],
+      message: "La construction n'a pas pu démarrer."
+    };
+  }
+
+}
+
+async function loadCollection() {
+  try {
+    const api = getApi();
+    if (CONSOLE_EXTERNE) {
+      const parametres = api.get_parametres ? await api.get_parametres() : PARAMETRES_DEFAUT;
+      state.parametres = {
+        ...PARAMETRES_DEFAUT,
+        ...(parametres || {}),
+        validation: { ...PARAMETRES_DEFAUT.validation, ...((parametres || {}).validation || {}) }
+      };
+      appliquerTheme(state.parametres.theme);
+      go('console');
+      return true;
+    }
+    const [collectionResult, orphans, parametres, audits, versions, resumeSante, thirdPartyStatus] = await Promise.all([
+      api.get_collection(),
+      api.get_orphelins ? api.get_orphelins() : [],
+      api.get_parametres ? api.get_parametres() : PARAMETRES_DEFAUT,
+      api.get_derniers_audits ? api.get_derniers_audits() : {},
+      api.get_resume_versions ? api.get_resume_versions() : {},
+      api.get_resume_sante_collection ? api.get_resume_sante_collection() : null,
+      api.get_third_party_status ? api.get_third_party_status() : { tools: [] },
+    ]);
+    if (Array.isArray(collectionResult)) {
+      state.items = collectionResult;
+      state.collectionError = null;
+    } else if (collectionResult && collectionResult.ok === false && collectionResult.error) {
+      state.items = [];
+      state.collectionError = collectionResult.error;
+    } else {
+      throw new Error('Réponse de bibliothèque invalide');
+    }
+    state.orphans = orphans || [];
+    state.audits = audits && !audits.erreur ? audits : {};
+    state.versions = versions && !versions.erreur ? versions : {};
+    state.resumeSante = resumeSante && !resumeSante.erreur ? resumeSante : null;
+    state.thirdPartyStatus = thirdPartyStatus && !thirdPartyStatus.error ? thirdPartyStatus : { tools: [] };
+    const stagings = api.get_stagings_outils_tiers ? await api.get_stagings_outils_tiers() : [];
+    state.thirdPartyStagings = Array.isArray(stagings) ? stagings : [];
+    if (api.get_recuperations_demarrage) {
+      const recuperations = await api.get_recuperations_demarrage();
+      state.recuperations = Array.isArray(recuperations) ? recuperations : [];
+    }
+    state.parametres = fusionnerParametres(parametres || {});
+    appliquerTheme(state.parametres.theme);
+    go(state.collectionError ? 'collection-error' : 'home');
+    return true;
+  } catch (e) {
+    console.error("Erreur lors du chargement de la collection:", e);
+    toast("Impossible d’actualiser la collection", 'error');
+    state.items = [];
+    state.orphans = [];
+    state.collectionError = {
+      code: 'collection_unavailable',
+      message: 'Impossible de contacter le moteur de bibliothèque.',
+      technical_detail: String(e),
+      recoverable: true,
+    };
+    go(CONSOLE_EXTERNE ? 'console' : 'collection-error');
+    return false;
+  }
+}
+
+/* --- VUES --- */
+
+function renderHome() {
+  return DetenirHomeView.render({
+    items: state.items,
+    health: state.resumeSante,
+    recoveries: state.recuperations,
+  });
+}
+
+function renderCollectionError() {
+  const erreur = state.collectionError || {};
+  return `<div class="screen">
+    <div class="page-kicker">Mode protection</div>
+    <h2 class="screen-title">Impossible de lire la bibliothèque</h2>
+    <div class="notice"><strong>${esc(erreur.message || 'L’index de Détenir est illisible ou indisponible.')}</strong><br><br>Aucun Exemplaire sur disque n’a été supprimé. Détenir évite les opérations d’écriture afin de protéger les données existantes.</div>
+    ${erreur.technical_detail ? `<details><summary>Détail technique</summary><div class="recovery-path">${esc(erreur.technical_detail)}</div></details>` : ''}
+    <button type="button" class="primary-btn" id="btn-collection-retry">Réessayer</button>
+    <button type="button" class="secondary-btn" id="btn-collection-diagnostic">Ouvrir Maintenance / Diagnostic</button>
+    <button type="button" class="secondary-btn" id="btn-open-data-root">Ouvrir l’emplacement des données</button>
+  </div>`;
+}
+
+function renderAnalyse() {
+  const a = state.analyseIndependante || {};
+  if (!a.plan) return `<div class="screen"><button type="button" class="back" data-home>← Accueil</button><h2 class="screen-title">Analyser un jeu</h2><div class="screen-sub">L’analyse est en lecture seule : aucun exemplaire n’est créé à cette étape.</div><div class="field"><label>Dossier</label><div class="path-row"><input value="${esc(a.dossier || '')}" placeholder="Aucun dossier choisi" readonly/><button type="button" class="btn-small" id="btn-analyse-pick">Choisir…</button></div></div><button type="button" class="primary-btn" id="btn-analyse-run" ${a.dossier ? '' : 'disabled'}>Analyser ce dossier</button></div>`;
+  const plan = a.plan;
+  const metadata = metadataUI(plan);
+  const metadataFields = metadata.fields || {};
+  const groupes = COMP_GROUPS.map(g => [g.label, (plan.composants || []).filter(c => c.type === g.key).length]).filter(([, n]) => n);
+  const provenance = provenancePrincipale(plan);
+  const outils = plan.outils_tiers_eligibles || [];
+  const execution = a.thirdPartyResult;
+  return `<div class="screen">
+    <button type="button" class="back" data-home>← Accueil</button>
+    <h2 class="screen-title">Résultat de l’analyse</h2>
+    <div class="screen-sub">Aucun fichier n’a été copié ou modifié.</div>
+    <div class="tool-panel" style="margin-top:18px;">
+      <h3>${esc(metadataFields.title || plan.oeuvre?.titre || 'Titre non reconnu')}</h3>
+      ${Object.keys(metadataFields).length ? '<div class="metadata-applied-note">Informations d’interface enrichies — le plan local reste inchangé.</div>' : ''}
+      <div class="meta-grid">
+        <div><b>Provenance</b>${esc(provenance.provenance)}</div>
+        <div><b>Confiance</b>${esc(provenance.confiance)}</div>
+        <div><b>Type</b>${esc(provenance.type)}</div>
+        <div><b>Fichiers</b>${(plan.composants || []).length}</div>
+        <div><b>Statut</b>${esc(statusLabel(plan.statut))}</div>
+        <div><b>Éléments obligatoires</b>${(plan.composants || []).filter(c => c.obligatoire).length}</div>
+      </div>
+    </div>
+    <div class="tool-list">${groupes.map(([nom, n]) => `<div class="tool-panel"><h3>${esc(nom)}</h3><p>${n} fichier${n > 1 ? 's' : ''} détecté${n > 1 ? 's' : ''}.</p></div>`).join('') || '<div class="empty">Aucun composant détecté.</div>'}</div>
+    ${plan.alerte_drm ? `<div class="notice">${esc(plan.alerte_drm)}</div>` : ''}
+    ${outils.length ? `<section class="tool-panel"><h3>Outils tiers éligibles</h3><p>Exécution manuelle uniquement, dans une zone de staging.</p>${outils.map(outil => `<button type="button" class="secondary-btn" data-third-party-run="${esc(outil.tool_id)}">Lancer ${esc(outil.label)}</button>`).join(' ')}</section>` : ''}
+    ${execution ? `<section class="tool-panel"><h3>Résultat ${esc(execution.tool_id || 'outil tiers')}</h3><p>${execution.success ? 'Résultat conservé dans le staging pour validation.' : esc(execution.error || 'Échec')}</p><div class="screen-sub">Créés : ${(execution.created_files || []).length} · Modifiés : ${(execution.modified_files || []).length} · Supprimés : ${(execution.deleted_files || []).length}</div>${execution.staging_id ? `<button type="button" class="primary-btn" data-third-party-publish="${esc(execution.staging_id)}">Valider et publier…</button> <button type="button" class="danger-btn" data-third-party-reject="${esc(execution.staging_id)}">Rejeter et supprimer le staging</button>` : ''}</section>` : ''}
+    <button type="button" class="primary-btn" id="btn-analyse-create">Continuer vers Créer un exemplaire</button>
+    <button type="button" class="secondary-btn" data-enrich-metadata="analyse">Enrichir les informations</button>
+    <button type="button" class="secondary-btn" id="btn-analyse-restart">Analyser un autre dossier</button>
+  </div>`;
+}
+
+function renderRestaurations() {
+  const lignes = (state.items || []).map(item => {
+    const versions = state.versionDetails[item.id] || [];
+    const resume = state.versions[item.id] || {};
+    return `<div class="tool-panel"><h3>${esc(item.titre)}</h3>${resume.nombre ? `<p>${resume.nombre} état${resume.nombre === 1 ? '' : 's'} disponible${resume.nombre === 1 ? '' : 's'}.</p>` : '<p>Aucun point de restauration n’a encore été créé.</p>'}${versions.length ? versions.slice().reverse().map(v => `<div class="version-row"><b>${esc(v.raison || 'Point de restauration')}</b><div class="health-detail">${esc(new Date(v.cree_le).toLocaleString())} · ${formatBytes(v.taille_octets || 0)} · ${esc(v.mode || '')}</div><button type="button" class="secondary-btn" data-restore-direct="${esc(item.id)}|${esc(v.id)}">Restaurer cet état</button></div>`).join('') : resume.nombre ? `<button type="button" class="secondary-btn" data-load-versions="${esc(item.id)}">Afficher les états</button>` : `<button type="button" class="secondary-btn" data-empty-history-detail="${esc(item.id)}">Ouvrir la fiche pour créer un point</button>`}</div>`;
+  }).join('') || '<div class="empty ui-empty-state"><p>Aucun Exemplaire à restaurer.</p><button type="button" class="secondary-btn" data-back="collection">Choisir un Exemplaire dans la Bibliothèque</button></div>';
+  return `<div class="screen"><button type="button" class="back" data-back="health">← Retour</button><h2 class="screen-title">Restaurations</h2><div class="screen-sub">Les restaurations reconstruisent uniquement un exemplaire géré par Détenir.</div><div class="tool-list">${lignes}</div></div>`;
+}
+
+function renderMaterialiser() {
+  const m = state.materialisation || {};
+  const options = (state.items || []).map(item => `<option value="${esc(item.id)}" ${m.itemId === item.id ? 'selected' : ''}>${esc(item.titre)}</option>`).join('');
+  const exemplaire = (state.items || []).find(item => item.id === m.itemId);
+  const p = m.preparation;
+  const resultat = m.resultat;
+  return `<div class="screen">
+    <button type="button" class="back" data-home>← Accueil</button>
+    <h2 class="screen-title">Matérialiser</h2>
+    <div class="screen-sub">Crée une copie vérifiée de l’Exemplaire dans un autre emplacement.</div>
+    <div class="notice">L’original reste dans l’espace géré par Détenir pour préserver audits, versions et restaurations.</div>
+    <div class="field"><label for="f-material-item">Exemplaire</label><select id="f-material-item"><option value="">Choisir un exemplaire…</option>${options}</select></div>
+    ${exemplaire ? `<div class="tool-panel material-support-note"><h3>Note de support prévue</h3><p>${esc(exemplaire.support_materialisation || 'Aucune note renseignée.')}</p><div class="settings-help">Information uniquement — ne modifie ni la destination ni la copie.</div></div>` : ''}
+    <div class="field"><label>Dossier parent de la copie</label><div class="path-row"><input value="${esc(m.destination || '')}" placeholder="Aucun emplacement choisi" readonly/><button type="button" class="btn-small" id="btn-material-pick">Choisir…</button></div></div>
+    <button type="button" class="primary-btn" id="btn-material-prepare" ${(m.itemId && m.destination) ? '' : 'disabled'}>Vérifier la destination</button>
+    ${p ? `<div class="tool-panel ui-panel" style="margin-top:16px;"><h3>${p.succes ? 'Destination prête' : 'Préparation impossible'}</h3><p>${esc(p.message || p.erreur || '')}</p>${p.succes ? `<div class="meta-grid"><div><b>Taille</b>${formatBytes(p.taille_octets)}</div><div><b>Espace libre</b>${formatBytes(p.espace_libre_octets)}</div></div><div class="screen-sub">La copie sera créée dans : ${esc(p.cible || p.destination || '')}</div>${p.pret ? '<button type="button" class="primary-btn" id="btn-material-copy">Créer la copie vérifiée</button>' : ''}` : ''}</div>` : ''}
+    ${resultat ? `<div class="tool-panel ui-panel" style="margin-top:16px;"><h3>${resultat.succes ? 'Copie terminée' : 'Copie impossible'}</h3><p>${esc(resultat.message || resultat.erreur || '')}</p>${resultat.destination ? `<div class="recovery-path">${esc(resultat.destination)}</div>` : ''}</div>` : ''}
+  </div>`;
+}
+
+function renderMaintenance() {
+  const recuperations = state.recuperations || [];
+  const diagnostic = state.diagnostic;
+  const diagnosticTexte = diagnostic && diagnostic.succes
+    ? `${diagnostic.exemplaires_indexes === null ? 'Index illisible' : `${diagnostic.exemplaires_indexes} entrée(s) indexée(s)`} · Python ${diagnostic.version_python}`
+    : diagnostic?.erreur;
+  const cacheLabel = state.cacheSize?.loading
+    ? 'Cache : calcul en cours…'
+    : state.cacheSize?.succes
+      ? `Cache : ${formatBytes(state.cacheSize.bytes)}`
+      : 'Taille indisponible';
+  const cartes = recuperations.length ? recuperations.map(r => `<div class="tool-panel">
+    <h3>${esc(r.nature || 'Récupération')} · ${esc(r.etat || 'inconnu')}</h3>
+    <p>${esc(r.explication || 'Cette trace a été conservée sans modification.')}</p>
+    ${r.raison_non_automatique ? `<div class="notice">Pourquoi aucune action automatique : ${esc(r.raison_non_automatique)}</div>` : ''}
+    <div class="recovery-path">${esc(r.chemin || '')}</div>
+    ${r.recovery_id ? `<button type="button" class="secondary-btn" data-open-recovery="${esc(r.recovery_id)}">Ouvrir l’emplacement</button>` : ''}
+    ${r.etat === 'a_nettoyer' && r.recovery_id ? `<button type="button" class="primary-btn" data-retry-recovery="${esc(r.recovery_id)}">Reprendre le nettoyage</button>` : ''}
+  </div>`).join('') : '<div class="tool-panel"><p>Aucune transaction abandonnée détectée.</p></div>';
+  return `<div class="screen"><button type="button" class="back" data-home>← Retour</button><h2 class="screen-title">Outils / maintenance</h2><div class="screen-sub">Actions locales d’export, de sauvegarde et de diagnostic.</div><div class="cache-size" role="status">${esc(cacheLabel)}</div><button type="button" class="secondary-btn" id="btn-maintenance-audit" ${state.collectionError ? 'disabled' : ''}>Auditer toute la collection</button><button type="button" class="secondary-btn" id="btn-maintenance-export" ${state.collectionError ? 'disabled' : ''}>Exporter l’index de collection</button><button type="button" class="secondary-btn" id="btn-maintenance-backup" ${state.collectionError ? 'disabled' : ''}>Sauvegarder les données locales</button><button type="button" class="secondary-btn" id="btn-maintenance-diagnostic">Actualiser le diagnostic</button><button type="button" class="secondary-btn" id="btn-export-diagnostic">Exporter le diagnostic</button><button type="button" class="secondary-btn" id="btn-open-data-maintenance">Ouvrir l’emplacement des données</button><button type="button" class="secondary-btn" id="btn-maintenance-settings">Paramètres de Détenir</button>${state.collectionError ? '<div class="notice">Les opérations utilisant la collection restent désactivées tant que son index est illisible.</div>' : ''}${diagnostic ? `<div class="tool-panel" style="margin-top:16px;"><h3>Diagnostic</h3><p>${esc(diagnosticTexte)}</p><div class="recovery-path">${esc(diagnostic.dossier_donnees || '')}</div><div class="health-detail">Racine : ${diagnostic.racine?.lecture ? 'lisible' : 'illisible'} · ${diagnostic.racine?.ecriture ? 'inscriptible' : 'non inscriptible'}<br>Collection : ${diagnostic.collection?.presente ? 'présente' : 'absente'} · ${diagnostic.collection?.lisible ? 'lisible' : 'illisible'}<br>Verrou : ${esc(diagnostic.verrou?.etat || 'inconnu')}</div></div>` : ''}<div class="section-label">Récupérations après crash</div><button type="button" class="secondary-btn" id="btn-reanalyse-recoveries">Réanalyser</button>${cartes}</div>`;
+}
+
+function renderLibraryCard(item) {
+  const audit = state.audits[item.id];
+  const sources = item.sources_donnees || item.sources || [];
+  const provenances = [...new Set(sources.map(libelleProvenanceSource).filter(valeur => valeur !== 'Inconnue'))];
+  const provenance = provenances.join(', ');
+  const reference = String(item.id || '').split('-')[0].toUpperCase();
+  const displayTitle = metadataText(metadataField(item, 'title', item.titre));
+  const displayCreator = metadataText(metadataField(item, 'developer', metadataField(item, 'publisher', item.editeur)));
+  const displayDate = metadataText(metadataField(item, 'release_date', item.date));
+  return `
+    <div class="card game-card ${esc(item.statut)}" data-open="${esc(item.id)}" role="button" tabindex="0" aria-label="Ouvrir l’exemplaire ${esc(displayTitle)}">
+      ${DetenirVisuals.cover(displayTitle, metadataCoverOptions(item, provenance))}
+      <div class="card-top">
+        <div class="game-card-copy">
+          ${reference ? `<div class="game-card-reference">EPD / ${esc(reference)}</div>` : ''}
+          <div class="card-title">${esc(displayTitle)}</div>
+          <div class="card-meta">${[displayCreator, displayDate].filter(Boolean).map(esc).join(' · ') || 'Métadonnées non renseignées'}</div>
+          <div class="game-card-badges">
+            ${provenance ? `<span class="metadata-chip">${esc(provenance)}</span>` : ''}
+            ${item.version !== undefined && item.version !== null ? `<span class="metadata-chip">v${esc(item.version)}</span>` : ''}
+            <span class="health-pill ${esc(audit ? audit.statut : '')}">${esc(audit ? `Santé : ${audit.statut}` : 'Santé : non auditée')}</span>
+          </div>
+        </div>
+        <div class="game-card-state">${UI.badge(statusLabel(item.statut), esc(item.statut))}${DetenirVisuals.icon('arrow', { size: 17 })}</div>
+      </div>
+    </div>`;
+}
+
+function renderCollection() {
+  const items = state.items || [];
+  const full = items.filter(i => i.statut === 'full').length;
+  const part = items.filter(i => i.statut === 'part').length;
+  const none = items.filter(i => i.statut === 'none').length;
+
+  // Filtrage
+  let filtered = items;
+  if (state.filterStatut !== 'all') {
+    filtered = filtered.filter(i => i.statut === state.filterStatut);
+  }
+  if (state.searchQuery.trim()) {
+    const q = state.searchQuery.toLowerCase();
+    filtered = filtered.filter(i =>
+      (i.titre && i.titre.toLowerCase().includes(q)) ||
+      (i.editeur && i.editeur.toLowerCase().includes(q))
+    );
+  }
+
+  const list = filtered.length ? filtered.map(renderLibraryCard).join('')
+    : items.length
+      ? UI.emptyState('Aucun résultat pour cette recherche.')
+      : '<div class="empty ui-empty-state"><p>Aucun Exemplaire n’existe encore.</p><button type="button" class="primary-btn" id="btn-empty-create">Créer un Exemplaire</button></div>';
+
+  return `
+    <div class="screen library-screen">
+    <header class="page-heading library-heading">
+      <div>
+        <div class="page-kicker">Collection locale</div>
+        <h2 class="screen-title">Bibliothèque</h2>
+        <div class="screen-sub">Retrouve et contrôle tes exemplaires personnels.</div>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="icon-btn" id="btn-health" title="Santé de la collection" aria-label="Santé de la collection">${DetenirVisuals.icon('health', { size: 18 })}</button>
+        <button type="button" class="icon-btn" id="btn-refresh" title="Vérifier les modifications manuelles" aria-label="Actualiser la collection">${DetenirVisuals.icon('refresh', { size: 18 })}</button>
+      </div>
+    </header>
+    <div class="summary-row">
+      <button type="button" class="stat ${state.filterStatut === 'all' ? 'active' : ''}" data-filter="all">
+        <div class="n">${items.length}</div>
+        <div class="l">Tous</div>
+      </button>
+      <button type="button" class="stat ${state.filterStatut === 'full' ? 'active' : ''}" data-filter="full">
+        <div class="n">${full}</div>
+        <div class="l">Détenables</div>
+      </button>
+      <button type="button" class="stat ${state.filterStatut === 'part' ? 'active' : ''}" data-filter="part">
+        <div class="n">${part}</div>
+        <div class="l">Partiels</div>
+      </button>
+      <button type="button" class="stat ${state.filterStatut === 'none' ? 'active' : ''}" data-filter="none">
+        <div class="n">${none}</div>
+        <div class="l">Non dét.</div>
+      </button>
+    </div>
+    <div class="controls-row">
+      <input type="text" id="f-search" class="search-input" placeholder="Rechercher un titre, développeur…" value="${esc(state.searchQuery)}"/>
+    </div>
+    ${state.orphans.length ? `<button type="button" class="notice" id="btn-orphans">${state.orphans.length} exemplaire${state.orphans.length > 1 ? 's' : ''} introuvable${state.orphans.length > 1 ? 's' : ''} — examiner</button>` : ''}
+    <div class="list">${list}</div>
+    <button type="button" class="fab" id="btn-add">${DetenirVisuals.icon('create', { size: 18 })} Créer un exemplaire</button>
+    </div>
+  `;
+}
+
+function renderHealth() {
+  const tous = [...(state.items || []), ...(state.orphans || [])];
+  const rapports = state.audits || {};
+  const resume = state.resumeSante || {};
+  const compte = statut => Number(resume[statut]) || 0;
+  const nonAudites = Number(resume.non_audite) || 0;
+  const cartes = tous.map(item => {
+    const rapport = rapports[item.id];
+    const versions = state.versions[item.id] || { nombre: 0, derniere: null };
+    const statut = rapport ? rapport.statut : 'non-audite';
+    const anomalies = rapport
+      ? [
+          ...(rapport.manquants || []), ...(rapport.modifies || []), ...(rapport.supplementaires || []),
+          ...(rapport.tags_manquants || []), ...(rapport.tags_modifies || []), ...(rapport.tags_supplementaires || []),
+          ...(rapport.deplacements || []).map(item => `${item.ancien} → ${item.nouveau}`)
+        ]
+      : [];
+    return `
+      <article class="health-card ${esc(statut)}">
+        <div class="card-title">${esc(item.titre || 'Exemplaire sans titre')}</div>
+        <div class="health-state">${esc(rapport ? statut : 'Non audité')}</div>
+        <div class="health-detail">${esc(rapport ? rapport.resume : 'Aucun contrôle d’intégrité enregistré.')}</div>
+        ${rapport ? `<div class="health-detail">${esc(new Date(rapport.audite_le).toLocaleString())} · ${rapport.nombre_fichiers || 0} fichiers · ${formatBytes(rapport.taille_octets || 0)}</div>` : ''}
+        <div class="health-detail">${versions.nombre || 0} version${versions.nombre === 1 ? '' : 's'} restaurable${versions.nombre === 1 ? '' : 's'}</div>
+        ${anomalies.length ? `<div class="health-detail">${anomalies.length} fichier(s) concerné(s) : ${esc(anomalies.slice(0, 3).join(', '))}${anomalies.length > 3 ? '…' : ''}</div>` : ''}
+        <button type="button" class="secondary-btn" data-audit-one="${esc(item.id)}">Auditer cet exemplaire</button>
+        ${rapport && rapport.statut === 'sain' ? `<button type="button" class="secondary-btn" data-create-version="${esc(item.id)}">Créer un point de restauration</button>` : ''}
+        ${rapport && rapport.statut === 'altere' ? `<button type="button" class="secondary-btn" data-approve-changes="${esc(item.id)}">Approuver et créer une version</button>` : ''}
+        ${versions.nombre ? `<button type="button" class="secondary-btn" data-restore-version="${esc(item.id)}">Restaurer une ancienne version</button>` : ''}
+      </article>`;
+  }).join('') || '<div class="empty">La collection est vide.</div>';
+  return `
+    <div class="screen">
+      <button type="button" class="back" data-back="home">← Retour</button>
+      <h2 class="screen-title">Contrôler & restaurer</h2>
+      <div class="screen-sub">État actuel : ${compte('total')} exemplaire${compte('total') === 1 ? '' : 's'} dans la collection. Les audits historiques restent conservés séparément.</div>
+      <div class="health-grid">
+        <div class="health-stat"><div class="n">${compte('sain')}</div><div class="l">Sains</div></div>
+        <div class="health-stat"><div class="n">${compte('altere') + compte('erreur')}</div><div class="l">À examiner</div></div>
+        <div class="health-stat"><div class="n">${compte('introuvable') + compte('inaccessible') + nonAudites}</div><div class="l">Indisponibles / non audités</div></div>
+      </div>
+      <button type="button" class="primary-btn" id="btn-audit-all">Auditer toute la collection</button>
+      <button type="button" class="secondary-btn" id="btn-export-audit">Exporter le dernier rapport</button>
+      <button type="button" class="secondary-btn" id="btn-health-restorations">Consulter les restaurations</button>
+      <div class="section-label">Exemplaires</div>
+      ${cartes}
+    </div>`;
+}
+
+function formatBytes(octets) {
+  const valeur = Number(octets) || 0;
+  if (valeur < 1024) return valeur + ' o';
+  if (valeur < 1024 * 1024) return (valeur / 1024).toFixed(1) + ' Ko';
+  if (valeur < 1024 * 1024 * 1024) return (valeur / 1024 / 1024).toFixed(1) + ' Mo';
+  return (valeur / 1024 / 1024 / 1024).toFixed(2) + ' Go';
+}
+
+function renderOrphans() {
+  const orphans = state.orphans || [];
+  const cards = orphans.length ? orphans.map(item => `
+    <article class="orphan-card">
+      <div class="card-title">${esc(item.titre || 'Exemplaire sans titre')}</div>
+      <div class="screen-sub">Le dossier associé est introuvable. L’historique est conservé.</div>
+      <div class="orphan-path">${esc(item.dossier_exemplaire || 'Chemin non renseigné')}</div>
+      <button type="button" class="secondary-btn" data-restore-orphan="${esc(item.id)}">Choisir le dossier restauré…</button>
+      <button type="button" class="danger-btn" data-delete-orphan="${esc(item.id)}">Supprimer cet historique</button>
+    </article>`).join('')
+    : '<div class="empty">Aucun exemplaire introuvable.</div>';
+
+  return `
+    <div class="screen">
+      <button type="button" class="back" data-back="collection">← Retour</button>
+      <h2 class="screen-title">Exemplaires introuvables</h2>
+      <div class="screen-sub">Choisis le dossier d’un exemplaire retrouvé, ou retire uniquement son historique.</div>
+      ${cards}
+    </div>`;
+}
+
+function presentationStatutOutilTiers(tool = {}) {
+  const code = tool.status_code || (tool.available ? 'pret' : tool.path_configured ? 'absent' : 'non_configure');
+  const runtime = tool.runtime_name || '';
+  const etats = {
+    non_configure: { label: 'Non configuré', tone: 'unknown' },
+    absent: { label: 'Chemin configuré · fichier absent', tone: 'warning' },
+    chemin_invalide: { label: 'Chemin invalide', tone: 'error' },
+    runtime_manquant: {
+      label: runtime === 'Wine'
+        ? 'Fichier trouvé · exécutable Windows · Wine requis'
+        : `Fichier trouvé · ${runtime || 'runtime'} requis`,
+      tone: 'warning',
+    },
+    incompatible: { label: 'Fichier trouvé · runtime incompatible', tone: 'warning' },
+    pret: {
+      label: tool.runtime_state === 'disponible' && runtime
+        ? `Compatible / prêt · ${runtime} disponible`
+        : 'Compatible / prêt',
+      tone: 'sain',
+    },
+  };
+  const etat = etats[code] || { label: tool.status || 'État inconnu', tone: 'unknown' };
+  const version = tool.version || (tool.version_state === 'non_interrogee' ? 'Version non vérifiée' : 'Version indisponible');
+  return { ...etat, version };
+}
+
+function renderSettings() {
+  const p = state.parametres;
+  const drm = [
+    ['ignorer', 'Ignorer', 'Ne pas créer de signalement particulier.'],
+    ['documenter', 'Documenter seulement', 'Conserver l’information dans le plan.'],
+    ['documenter_alerter', 'Documenter et alerter', 'Signaler ce cas pendant la préparation.'],
+  ].map(([value, label, help]) => `
+    <label class="choice-row">
+      <input type="radio" name="drm" value="${value}" ${p.comportement_drm === value ? 'checked' : ''}/>
+      <span><strong>${label}</strong><br><small>${help}</small></span>
+    </label>`).join('');
+  const criteres = CRITERES_VALIDATION.map(([key, label]) => `
+    <label class="switch-row">
+      <span>${label}</span>
+      <input type="checkbox" data-validation="${key}" ${p.validation[key] ? 'checked' : ''}/>
+    </label>`).join('');
+  const cacheLabel = state.cacheSize?.loading
+    ? 'Cache : calcul en cours…'
+    : state.cacheSize?.succes
+      ? `Cache : ${formatBytes(state.cacheSize.bytes)}`
+      : 'Taille indisponible';
+
+  return `
+    <div class="screen">
+      <button type="button" class="back" data-back="home">← Retour</button>
+      <h2 class="screen-title">Paramètres</h2>
+      <div class="screen-sub">Ces préférences sont enregistrées localement sur cet ordinateur.</div>
+
+      <section class="settings-group">
+        <div class="settings-label">Thème</div>
+        <div class="theme-grid">
+          ${DetenirThemes.choices(p.theme).map(theme =>
+            `<button type="button" class="theme-choice ${theme.active ? 'active' : ''}" data-theme-choice="${theme.id}"><strong>${theme.label}</strong><small>${theme.intent}</small></button>`).join('')}
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-label">Jeux à serveur / DRM</div>
+        <div class="settings-help">Comportement proposé par défaut lorsqu’une dépendance est détectée.</div>
+        <div class="choice-list">${drm}</div>
+      </section>
+
+      <section class="settings-group">
+        <label class="settings-label" for="f-materialisation">Note de support prévue</label>
+        <div class="settings-help">Information uniquement — ne modifie pas la matérialisation. Ex. disque externe, support optique, stockage froid.</div>
+        <input id="f-materialisation" value="${esc(p.support_materialisation)}" placeholder="Aucun support proposé"/>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-label">Stockage des versions</div>
+        <div class="settings-help">Le choix reste modifiable lors d’une approbation ou d’un point de restauration.</div>
+        <div class="choice-list">
+          <label class="choice-row">
+            <input type="radio" name="version-mode" value="deduplique" ${p.mode_versions === 'deduplique' ? 'checked' : ''}/>
+            <span><strong>Dédupliqué</strong><br><small>Stocke une seule fois les fichiers identiques. Plus économique.</small></span>
+          </label>
+          <label class="choice-row">
+            <input type="radio" name="version-mode" value="complete" ${p.mode_versions === 'complete' ? 'checked' : ''}/>
+            <span><strong>Copies complètes</strong><br><small>Une copie autonome par version. Plus simple mais plus volumineuse.</small></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-label">Critères de validation</div>
+        <div class="settings-help">Un critère désactivé reste affiché dans le résultat, avec la mention « désactivé ».</div>
+        <div class="choice-list">${criteres}</div>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-label">Arrrr 🏴‍☠️</div>
+        <div class="settings-help">Intégration optionnelle d’outils tiers externes. Aucune opération n’est lancée automatiquement.</div>
+        <label class="switch-row"><span>Activer l’intégration</span><input type="checkbox" id="f-arrr-enabled" ${p.third_party?.arrr_enabled ? 'checked' : ''}/></label>
+        ${p.third_party?.arrr_enabled ? ['steamless', 'steamautocrack'].map(toolId => {
+          const tool = (state.thirdPartyStatus.tools || []).find(item => item.tool_id === toolId) || {};
+          const config = p.third_party[toolId] || {};
+          const label = toolId === 'steamless' ? 'Steamless' : 'SteamAutoCrack';
+          const description = toolId === 'steamless' ? 'Outil CLI tiers d’Atom0s permettant le dépaquetage d’exécutables compressés par SteamStub.' : 'Outil CLI tiers d’automatisation pour la configuration et le traitement d’exécutables Steamworks.';
+          const presentation = presentationStatutOutilTiers(tool);
+          const detail = tool.error ? `<div class="settings-help third-party-runtime-detail">${esc(tool.error)}</div>` : '';
+          return `<div class="tool-panel third-party-tool" style="margin-top:12px;"><h3>${label}</h3><p>${description}</p><label class="switch-row"><span>Activer ${label}</span><input type="checkbox" data-third-party-enabled="${toolId}" ${config.enabled ? 'checked' : ''}/></label><div class="third-party-status"><span class="state-badge ${presentation.tone}">${esc(presentation.label)}</span><span>${esc(presentation.version)}</span></div>${detail}<div class="path-row"><input data-third-party-path="${toolId}" value="${esc(config.executable_path || tool.path_display || '')}" placeholder="Aucun chemin configuré"/><button type="button" class="btn-small" data-third-party-pick="${toolId}">Choisir…</button></div></div>`;
+        }).join('') : ''}
+      </section>
+      ${state.thirdPartyStagings.length ? `<section class="settings-group"><div class="settings-label">Stagings en attente</div>${state.thirdPartyStagings.map(item => `<div class="screen-sub">${esc(item.tool_id)} · ${item.validation?.valid ? 'validé' : 'invalide'} <button type="button" class="primary-btn" data-third-party-publish="${esc(item.staging_id)}" ${item.validation?.valid ? '' : 'disabled'}>Publier…</button> <button type="button" class="danger-btn" data-third-party-reject="${esc(item.staging_id)}">Supprimer</button></div>`).join('')}</section>` : ''}
+
+      <section class="settings-group">
+        <div class="settings-label">Données locales</div>
+        <div class="settings-help">L’export contient l’index de la collection. La sauvegarde ZIP ajoute les réglages et l’historique des audits, sans dupliquer les exemplaires volumineux.</div>
+        <button type="button" class="secondary-btn" id="btn-export-collection">Exporter la collection (JSON)</button>
+        <button type="button" class="secondary-btn" id="btn-backup-data">Créer une sauvegarde locale (ZIP)</button>
+        <button type="button" class="secondary-btn" id="btn-open-data-settings">Ouvrir l’emplacement des données</button>
+      </section>
+
+      <section class="settings-group cache-maintenance" aria-labelledby="cache-maintenance-title">
+        <div class="settings-label" id="cache-maintenance-title">Données temporaires</div>
+        <div class="settings-help">Les images et données temporaires pourront être téléchargées ou reconstruites à nouveau. Aucun Exemplaire, version ou document personnel ne sera supprimé.</div>
+        <div class="cache-size" role="status">${esc(cacheLabel)}</div>
+        <button type="button" class="secondary-btn" id="btn-clear-cache">Vider le cache</button>
+        ${state.cacheMaintenance ? `<div class="cache-maintenance-result ${state.cacheMaintenance.succes ? 'success' : 'error'}" role="status" aria-live="polite">${state.cacheMaintenance.succes
+          ? `${Number(state.cacheMaintenance.files_removed) || 0} fichier(s) supprimé(s) · ${formatBytes(state.cacheMaintenance.bytes_freed)}`
+          : `Nettoyage refusé : ${esc((state.cacheMaintenance.errors || []).join(' · ') || 'erreur inconnue')}`}</div>` : ''}
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-label">Activité de la session</div>
+        <div class="settings-help">Consulte les opérations de Détenir en direct, sans ouvrir de terminal externe.</div>
+        <button type="button" class="secondary-btn" id="btn-open-console">Ouvrir la Console</button>
+      </section>
+
+      <section class="settings-group">
+        <div class="settings-label">À propos</div>
+        <div class="settings-help">Version, statut du projet, licence et documentation locale.</div>
+        <button type="button" class="secondary-btn" id="btn-about">À propos de Détenir</button>
+      </section>
+
+      <button type="button" class="primary-btn" id="btn-save-settings">Enregistrer les paramètres</button>
+    </div>`;
+}
+
+function renderAbout() {
+  const info = state.aboutInfo || {};
+  return `<div class="screen about-screen">
+    <button type="button" class="back" data-back="parametres">← Paramètres</button>
+    <div class="page-kicker">Application locale de préservation</div>
+    <h2 class="screen-title">${esc(info.nom || 'Détenir')} ${esc(info.version || '1.0.0-rc.1')}</h2>
+    <div class="about-facts">
+      ${UI.keyValue('Version', esc(info.version || '1.0.0-rc.1'))}
+      ${UI.keyValue('Statut', esc(info.statut || 'Release Candidate'))}
+      ${UI.keyValue('Emplacement des données', esc(info.dossier_donnees || 'Indisponible'), 'location')}
+    </div>
+    <div class="notice about-license">${esc(info.licence || 'Licence du projet : GNU GPL v3 ou ultérieure (GPL-3.0-or-later)')}</div>
+    <section class="settings-group" aria-labelledby="about-docs-title">
+      <div class="settings-label" id="about-docs-title">Documentation</div>
+      <button type="button" class="secondary-btn" data-help-document="COMPRENDRE_MON_EXEMPLAIRE.md">Comprendre mon Exemplaire</button>
+      <button type="button" class="secondary-btn" data-help-document="INSTALLATION.md">Documentation d’installation</button>
+      <button type="button" class="secondary-btn" data-help-document="DEVELOPPEMENT.md">Documentation développeur</button>
+    </section>
+  </div>`;
+}
+
+function renderLoading() {
+  const loading = state.loading || { titre: 'Préparation…', actuel: 0, total: 1, logs: [] };
+  const progress = Math.min(100, Math.round((loading.actuel / Math.max(1, loading.total)) * 100));
+  const logs = loading.logs.length
+    ? loading.logs.map(log => `<div class="live-log-line ${log.erreur ? 'error' : ''}">${esc(log.texte)}</div>`).join('')
+    : '<div class="live-log-line">Initialisation…</div>';
+  return `
+    <div class="loading-screen">
+      <h2 class="screen-title">${esc(loading.titre)}</h2>
+      <div class="screen-sub">Les étapes ci-dessous proviennent directement du traitement en cours.</div>
+      <div class="progress-track"><div class="progress-bar" style="width:${progress}%"></div></div>
+      <div class="progress-label">${loading.actuel || 0} / ${loading.total || 1}</div>
+      <div class="live-log" aria-live="polite">${logs}</div>
+      ${loading.erreur ? `<button type="button" class="primary-btn" id="btn-loading-back">Retour</button>` : ''}
+    </div>`;
+}
+
+// Le parcours Créer est défini dans js/views/create.js.
+
+function renderValidate() {
+  const r = state.draft.resultat || {};
+  const checks = r.validation || [];
+  const criteresActifs = checks.filter(check => !check.desactive);
+  const echecs = criteresActifs.filter(check => !check.ok);
+  const resume = r.succes
+    ? `${criteresActifs.length} critère${criteresActifs.length > 1 ? 's' : ''} actif${criteresActifs.length > 1 ? 's' : ''} validé${criteresActifs.length > 1 ? 's' : ''}. L’exemplaire peut être ajouté à la collection.`
+    : `${echecs.length} critère${echecs.length > 1 ? 's' : ''} nécessite${echecs.length > 1 ? 'nt' : ''} une correction avant la construction.`;
+  return `
+    <div class="screen">
+      <h2 class="screen-title">Résultat de Validation</h2>
+      <div class="screen-sub">${esc(state.draft.plan.oeuvre.titre)}</div>
+      <div class="validation-summary ${r.succes ? 'ok' : 'warn'}">${esc(resume)}</div>
+      ${echecs.length ? '<div class="section-label">Points à corriger</div>' : ''}
+      ${checks.map(c => `
+        <div class="valid-row ${c.desactive ? 'disabled-validation' : ''}">
+          <div class="valid-icon ${c.ok ? 'ok' : 'warn'}">${c.ok ? '✓' : '!'}</div>
+          <div>
+            <div class="valid-name">${esc(c.nom)}${c.desactive ? ' — désactivé' : ''}</div>
+            <div class="valid-detail">${esc(c.detail)}${c.desactive ? ' Ce critère ne bloque pas la construction.' : ''}</div>
+          </div>
+        </div>`).join('')}
+      ${r.succes
+        ? `<button type="button" class="primary-btn" id="btn-finish">Retour à la Bibliothèque</button>
+           <button type="button" class="secondary-btn" id="btn-finish-materialize">Créer une copie ailleurs</button>`
+        : `<button type="button" class="primary-btn" id="btn-fix">Corriger — retour à la Construction</button>`}
+      ${r.message ? `<div class="screen-sub" style="margin-top:14px;">${esc(r.message)}</div>` : ''}
+      ${r.conseil ? `<div class="notice" style="margin-top:14px;"><strong>Conseil :</strong> ${esc(r.conseil)}</div>` : ''}
+      ${r.avertissement_version ? `<div class="notice" style="margin-top:14px;">${esc(r.avertissement_version)}</div>` : ''}
+    </div>
+  `;
+}
+
+function renderDetail() {
+  const it = state.selectedExemplar || {};
+  if (!it.id) {
+    return `<div class="screen detail-screen"><button type="button" class="back" data-back="collection">← Bibliothèque</button><div class="empty ui-empty-state"><p>Aucun Exemplaire sélectionné.</p><button type="button" class="primary-btn" id="btn-detail-library">Choisir un Exemplaire dans la Bibliothèque</button></div></div>`;
+  }
+  const audit = state.audits[it.id];
+  const versions = state.versions[it.id] || { nombre: 0 };
+  const comps = it.composants || [];
+  const sources = it.sources_donnees || [];
+  const provenancesDetectees = [...new Set(sources.map(libelleProvenanceSource).filter(valeur => valeur !== 'Inconnue'))];
+  if (!provenancesDetectees.length) {
+    const ancienneValeur = String(it.source || '').toLowerCase();
+    if (ancienneValeur.includes('gog')) provenancesDetectees.push('GOG');
+    if (ancienneValeur.includes('steam')) provenancesDetectees.push('Steam');
+    if (ancienneValeur.includes('epic')) provenancesDetectees.push('Epic');
+  }
+  const provenanceAffichee = provenancesDetectees.join(', ') || 'Inconnue';
+  const typesDetectes = [...new Set(sources.map(libelleTypeSource).filter(valeur => valeur !== 'Élément local'))];
+  if (!typesDetectes.length && it.dossier_source) typesDetectes.push('Installation locale');
+  const typeAffiche = typesDetectes.join(', ') || 'Non renseigné';
+  const metadata = metadataUI(it);
+  const displayTitle = metadataText(metadataField(it, 'title', it.titre));
+  const displayCreator = metadataText(metadataField(it, 'developer', metadataField(it, 'publisher', it.editeur)));
+  const displayDate = metadataText(metadataField(it, 'release_date', it.date));
+  const metadataFields = Object.entries(metadata.fields || {});
+  const metadataSummary = metadataText((metadata.fields || {}).summary);
+  const metadataRows = metadataFields.filter(([field]) => field !== 'summary').map(([field, value]) => `
+    <div class="detail-metadata-row"><dt>${esc(DetenirMetadataView.fieldLabel(field))}</dt><dd>${esc(metadataText(value))}</dd></div>`).join('');
+  const metadataProvenance = Object.entries(metadata.provenance || {}).map(([field, source]) => `
+    <details class="metadata-provenance-details">
+      <summary><span>${esc(DetenirMetadataView.fieldLabel(field))}</span><span>${esc(source.provider || 'provider')} · confiance ${esc(source.confidence || 'inconnue')}</span></summary>
+      <div class="metadata-provenance-body">
+        <span>Identifiant : ${esc(source.external_id || 'non renseigné')}</span>
+        ${source.retrieved_at ? `<span>Consulté : ${esc(source.retrieved_at)}</span>` : ''}
+        ${source.source_url ? `<span class="path-text">${esc(source.source_url)}</span>` : ''}
+      </div>
+    </details>`).join('');
+  const sourcesDetail = sources.map(source => {
+    const donneesLocales = source.donnees_locales || {};
+    const metaLocale = donneesLocales.metadonnees || {};
+    const enrichissement = source.enrichissement || {};
+    const metaDistante = enrichissement.metadonnees || {};
+    const meta = Object.keys(metaDistante).length ? metaDistante : metaLocale;
+    const langues = Array.isArray(meta.langues)
+      ? meta.langues.join(', ')
+      : (meta.langues || meta.langue || '');
+    const empreinte = donneesLocales.empreinte_sha256;
+    return `
+      <article class="detail-source-record">
+        <div class="k">Provenance ${esc(libelleProvenanceSource(source))} · ${esc(source.identifiant || 'identifiant inconnu')}</div>
+        <div class="v">${esc(source.methode || 'détection documentée')} — confiance ${esc(libelleConfianceSource(source))}</div>
+        ${meta.titre ? `<div class="v" style="margin-top:6px;">Titre : ${esc(meta.titre)}</div>` : ''}
+        ${meta.version !== undefined ? `<div class="v">Version : ${esc(meta.version)}</div>` : ''}
+        ${langues ? `<div class="v">Langue(s) : ${esc(langues)}</div>` : ''}
+        ${source.preuve ? `<div class="screen-sub">Preuve : ${esc(source.preuve)}</div>` : ''}
+        ${empreinte ? `<div class="screen-sub" title="${esc(empreinte)}">SHA-256 : ${esc(empreinte.slice(0, 16))}…</div>` : ''}
+      </article>`;
+  }).join('');
+  const composantsParType = COMP_GROUPS.map(groupe => {
+    const composants = comps.filter(composant => composant.type === groupe.key);
+    if (!composants.length) return '';
+    return `<div class="pp-block"><div class="k">${esc(groupe.label)} · ${composants.length}</div><ul class="detail-components">${composants.map(composant => {
+      const provenance = composant.provenance;
+      const elementId = provenance && typeof provenance === 'object' ? provenance.source_id : '';
+      return `<li>${esc(composant.nom)}${elementId ? ` <small>— élément ${esc(elementId)}</small>` : ''}</li>`;
+    }).join('')}</ul></div>`;
+  }).join('') || '—';
+
+  return `
+    <div class="screen detail-screen">
+      <button type="button" class="back" id="btn-back-collection">← Bibliothèque</button>
+      <section class="detail-hero">
+        ${DetenirVisuals.cover(displayTitle, metadataCoverOptions(it, provenanceAffichee !== 'Inconnue' ? provenanceAffichee : ''))}
+        <div class="detail-identity">
+          <div class="page-kicker">Exemplaire personnel durable</div>
+          ${it.id ? `<div class="object-reference">RÉF. ${esc(String(it.id).toUpperCase())}</div>` : ''}
+          <h2 class="screen-title">${esc(displayTitle)}</h2>
+          <div class="pp-meta">${[displayCreator, displayDate].filter(Boolean).map(esc).join(' · ') || 'Métadonnées non renseignées'}</div>
+          <div class="detail-badges">
+            ${UI.badge(statusLabel(it.statut), esc(it.statut))}
+            <span class="state-badge ${esc(audit ? audit.statut : 'unknown')}">${esc(audit ? `Santé : ${audit.statut}` : 'Santé : non auditée')}</span>
+          </div>
+          <div class="detail-hero-actions" aria-label="Actions de l’exemplaire">
+            <div class="detail-main-actions">
+              <button type="button" class="primary-btn" data-detail-audit="${esc(it.id)}">Vérifier l’exemplaire</button>
+              <button type="button" class="secondary-btn" data-detail-material="${esc(it.id)}">Matérialiser</button>
+            </div>
+            <div class="detail-secondary-actions">
+              <button type="button" class="ghost-btn" id="btn-open-exemplaire">Ouvrir le dossier</button>
+              <button type="button" class="ghost-btn" data-detail-changes="${esc(it.id)}">Voir les changements</button>
+              <button type="button" class="ghost-btn" data-detail-version="${esc(it.id)}">Créer un point</button>
+              <button type="button" class="ghost-btn" data-detail-history>Consulter l’historique</button>
+              <button type="button" class="ghost-btn" data-enrich-metadata="detail">Enrichir les informations</button>
+            </div>
+            ${audit && audit.statut === 'altere' ? '<button type="button" class="secondary-btn attention-btn detail-approve" data-detail-approve>Approuver les changements</button>' : ''}
+          </div>
+        </div>
+      </section>
+
+      <div class="detail-utility-row">
+        <section class="detail-key-facts" aria-label="Informations essentielles">
+          ${UI.keyValue('Provenance', esc(provenanceAffichee))}
+          ${UI.keyValue('Type', esc(typeAffiche))}
+          ${UI.keyValue('Emplacement', esc(it.dossier_exemplaire || '—'), 'location')}
+        </section>
+        <section class="detail-documents" aria-labelledby="detail-documents-title">
+          <h3 id="detail-documents-title" class="section-heading">Documents</h3>
+          <div class="detail-document-actions">
+            <button type="button" class="ghost-btn" data-open-document="PASSEPORT.md">${DetenirVisuals.icon('document', { size: 17 })}Passeport</button>
+            <button type="button" class="ghost-btn" data-open-document="JOURNAL.md">${DetenirVisuals.icon('document', { size: 17 })}Journal</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="passport detail-data" aria-labelledby="detail-data-title">
+        <h3 id="detail-data-title">Informations</h3>
+        <div class="detail-information-grid">
+          ${(metadataRows || metadataSummary || it.version !== undefined || (it.langues && it.langues.length)) ? `<article class="detail-information-card detail-metadata-card">
+            <h4>Métadonnées de l’œuvre</h4>
+            ${metadataRows ? `<dl class="detail-metadata-grid">${metadataRows}</dl>` : ''}
+            ${metadataSummary ? `<div class="detail-metadata-summary"><div class="k">Résumé</div><p>${esc(metadataSummary)}</p></div>` : ''}
+            ${it.version !== undefined && it.version !== null ? `<div class="detail-inline-fact"><span>Version</span><strong>${esc(it.version)}</strong></div>` : ''}
+            ${it.langues && it.langues.length ? `<div class="detail-inline-fact"><span>Langues</span><strong>${esc(Array.isArray(it.langues) ? it.langues.join(', ') : it.langues)}</strong></div>` : ''}
+          </article>` : ''}
+          <article class="detail-information-card detail-preservation-card">
+            <h4>Conservation</h4>
+            <div class="detail-inline-fact"><span>Santé</span><strong>${esc(audit ? `${audit.statut} — ${audit.resume}` : 'Non auditée')}</strong></div>
+            <div class="detail-inline-fact"><span>Historique disponible</span><strong>${versions.nombre || 0} point${versions.nombre === 1 ? '' : 's'} de restauration</strong></div>
+            <div class="detail-inline-fact"><span>Note de support prévue</span><strong>${esc(it.support_materialisation || '—')}</strong></div>
+            <p class="screen-sub">Information uniquement — ne modifie pas la matérialisation.</p>
+          </article>
+        </div>
+        ${metadataProvenance ? `<details class="detail-section metadata-provenance-list"><summary>Provenance des métadonnées</summary><div>${metadataProvenance}</div></details>` : ''}
+        ${sourcesDetail ? `<details class="detail-section detail-source-list"><summary>Informations de provenance conservées</summary><div>${sourcesDetail}</div></details>` : ''}
+        <details class="detail-section detail-composition"><summary>Composition · ${comps.length} fichier${comps.length > 1 ? 's' : ''}</summary><div>${composantsParType}</div></details>
+        <article class="detail-information-card detail-journal"><h4>Journal</h4><p>${esc(it.journal_texte || '—')}</p></article>
+      </section>
+      <button type="button" class="danger-btn detail-delete" id="btn-delete">Supprimer cet exemplaire</button>
+    </div>
+  `;
+}
+
+function renderDocumentLecteur() {
+  const lecteur = state.documentLecteur || {};
+  const titre = lecteur.document || 'Document';
+  return DetenirMarkdownViewer.render({
+    title: lecteur.titre || titre,
+    document: titre,
+    backLabel: lecteur.backLabel || 'Fiche de l’exemplaire',
+    content: lecteur.contenu,
+    error: lecteur.erreur,
+    canOpenExternal: Boolean(lecteur.canOpenExternal && !lecteur.erreur),
+  });
+}
+
+function renderConsole() {
+  return DetenirConsoleView.render(state.console);
+}
+
+/* --- RENDER MAIN --- */
+
+const viewRegistry = DetenirUI.createViewRegistry({
+  home: renderHome,
+  collection: renderCollection,
+  add: renderAdd,
+  validate: renderValidate,
+  detail: renderDetail,
+  document: renderDocumentLecteur,
+  console: renderConsole,
+  orphans: renderOrphans,
+  parametres: renderSettings,
+  about: renderAbout,
+  health: renderHealth,
+  analyse: renderAnalyse,
+  restaurations: renderRestaurations,
+  materialiser: renderMaterialiser,
+  maintenance: renderMaintenance,
+  loading: renderLoading,
+  'collection-error': renderCollectionError,
+});
+
+function render() {
+  const app = document.getElementById('app');
+  const contenu = viewRegistry.render(state.view);
+  app.classList.toggle('external-console-app', CONSOLE_EXTERNE);
+  const overlayMetadata = !CONSOLE_EXTERNE && state.metadataPanel ? DetenirMetadataView.render(state.metadataPanel) : '';
+  app.innerHTML = CONSOLE_EXTERNE
+    ? contenu
+    : `${DetenirNavigation.render({ current: state.view })}<main class="app-content" id="main-content">${contenu}</main>${overlayMetadata}`;
+  DetenirVisuals.applyContextualAccents(app);
+  attachEvents();
+}
+
+/* --- ÉVÉNEMENTS --- */
+
+function attachEvents() {
+  const api = getApi();
+  rebrancherMenusDeroulants();
+
+  if (state.view === 'collection-error') {
+    const retry = document.getElementById('btn-collection-retry');
+    if (retry) retry.onclick = () => loadCollection();
+    const diagnostic = document.getElementById('btn-collection-diagnostic');
+    if (diagnostic) diagnostic.onclick = async () => { state.diagnostic = await api.get_diagnostic(); go('maintenance'); };
+    const openRoot = document.getElementById('btn-open-data-root');
+    if (openRoot) openRoot.onclick = async () => { const result = await api.ouvrir_dossier_donnees(); if (!result?.succes) toast(result?.erreur || 'Ouverture impossible', 'error'); };
+  }
+
+  document.querySelectorAll('[data-enrich-metadata]').forEach(button => {
+    button.onclick = () => {
+      const context = button.getAttribute('data-enrich-metadata');
+      const identity = context === 'detail'
+        ? state.selectedExemplar
+        : context === 'create' ? state.draft?.plan : state.analyseIndependante?.plan;
+      if (identity) commencerEnrichissement(context, identity);
+    };
+  });
+
+  document.querySelectorAll('[data-metadata-close]').forEach(button => {
+    button.onclick = () => { state.metadataPanel = null; render(); };
+  });
+  document.querySelectorAll('[data-metadata-retry]').forEach(button => {
+    button.onclick = async () => {
+      const panel = state.metadataPanel;
+      const query = document.querySelector('[data-metadata-query]')?.value.trim();
+      if (!panel || !query) return;
+      const identity = { ...(panel.identity || {}) };
+      if (identity.oeuvre) identity.oeuvre = { ...identity.oeuvre, titre: query };
+      else if (identity.jeu) identity.jeu = { ...identity.jeu, titre: query };
+      else if ('title' in identity) identity.title = query;
+      else identity.titre = query;
+      panel.identity = identity;
+      panel.query = query;
+      panel.phase = 'searching';
+      render();
+      await rechercherPourPanelMetadata(panel, true);
+    };
+  });
+  document.querySelectorAll('[data-metadata-match]').forEach(button => {
+    button.onclick = async () => {
+      const panel = state.metadataPanel;
+      if (!panel) return;
+      panel.phase = 'previewing';
+      panel.matchId = button.getAttribute('data-metadata-match');
+      render();
+      try {
+        const result = await api.previsualiser_metadonnees(panel.identity, panel.matchId, false);
+        if (state.metadataPanel !== panel) return;
+        if (!result || !result.succes) throw new Error(result?.erreur || 'prévisualisation impossible');
+        panel.preview = result;
+        panel.phase = 'preview';
+        render();
+      } catch (error) {
+        if (state.metadataPanel !== panel) return;
+        panel.phase = 'error';
+        panel.error = String(error);
+        render();
+      }
+    };
+  });
+  const applyMetadata = document.querySelector('[data-metadata-apply]');
+  if (applyMetadata) applyMetadata.onclick = async () => {
+    const panel = state.metadataPanel;
+    const dialog = document.querySelector('.metadata-dialog');
+    if (!panel || !dialog) return;
+    const selection = DetenirMetadataView.readSelection(dialog);
+    panel.phase = 'applying';
+    render();
+    try {
+      const result = await api.appliquer_metadonnees(panel.identity, panel.matchId, selection);
+      if (state.metadataPanel !== panel) return;
+      if (!result || !result.succes) throw new Error(result?.erreur || 'application impossible');
+      if (panel.context === 'detail' && state.selectedExemplar) {
+        state.selectedExemplar.metadata_ui = result.presentation;
+        const item = state.items.find(element => element.id === state.selectedExemplar.id);
+        if (item) item.metadata_ui = result.presentation;
+      }
+      if (panel.context === 'analyse' && state.analyseIndependante?.plan) {
+        state.analyseIndependante.plan.metadata_ui = result.presentation;
+      }
+      if (panel.context === 'create' && state.draft?.plan) {
+        const plan = state.draft.plan;
+        const selectedFields = Object.keys(selection.fields || {});
+        const presentation = {
+          ...result.presentation,
+          fields: Object.fromEntries(selectedFields
+            .filter(field => result.presentation?.fields?.[field] !== undefined)
+            .map(field => [field, result.presentation.fields[field]])),
+          provenance: Object.fromEntries(selectedFields
+            .filter(field => result.presentation?.provenance?.[field])
+            .map(field => [field, result.presentation.provenance[field]])),
+        };
+        marquerMetadataCreation(state.draft, 'cover');
+        if (!selection.artwork) {
+          delete presentation.cover_data_url;
+          delete presentation.artwork;
+          marquerMetadataCreation(state.draft, 'cover');
+          if (plan.metadata_ui) {
+            delete plan.metadata_ui.cover_data_url;
+            delete plan.metadata_ui.artwork;
+          }
+        }
+        selectedFields.forEach(field => marquerMetadataCreation(state.draft, field));
+        appliquerPresentationMetadataCreation(state.draft, plan, presentation, false);
+      }
+      state.metadataPanel = null;
+      render();
+      toast('Informations enrichies');
+    } catch (error) {
+      if (state.metadataPanel !== panel) return;
+      panel.phase = 'error';
+      panel.error = String(error);
+      render();
+    }
+  };
+  const metadataDialog = document.querySelector('.metadata-dialog');
+  if (metadataDialog && !metadataDialog.contains(document.activeElement)) metadataDialog.focus();
+
+  document.querySelectorAll('[data-home]').forEach(button => { button.onclick = () => go(state.collectionError ? 'collection-error' : 'home'); });
+  document.querySelectorAll('[data-nav]').forEach(button => {
+    button.onclick = () => {
+      const destination = button.getAttribute('data-nav');
+      if (state.collectionError) { go('collection-error'); return; }
+      if (destination === 'create') {
+        if (!state.draft || !['add', 'validate'].includes(state.view)) {
+          state.draft = { dossier: null, sources: [], plan: null, etape: 'choix' };
+        }
+        go('add');
+        return;
+      }
+      go(destination);
+    };
+  });
+  document.querySelectorAll('[data-back]').forEach(button => {
+    button.onclick = () => retour(button.getAttribute('data-back') || 'home');
+  });
+  document.querySelectorAll('[data-tool]').forEach(button => {
+    button.onclick = () => {
+      const tool = button.getAttribute('data-tool');
+      if (state.collectionError && tool !== 'maintenance') { go('collection-error'); return; }
+      if (tool === 'create') { state.draft = { dossier: null, sources: [], plan: null, etape: 'choix' }; go('add'); return; }
+      go(tool);
+    };
+  });
+
+  document.querySelectorAll('[data-help-document]').forEach(button => {
+    button.onclick = async () => {
+      const document = button.getAttribute('data-help-document');
+      const retourAide = state.view === 'about' ? 'about' : 'home';
+      const titres = {
+        'COMPRENDRE_MON_EXEMPLAIRE.md': 'Comprendre mon Exemplaire',
+        'INSTALLATION.md': 'Documentation d’installation',
+        'DEVELOPPEMENT.md': 'Documentation développeur',
+      };
+      const titreAide = titres[document] || 'Documentation';
+      try {
+        const resultat = await api.lire_document_aide(document);
+        state.documentLecteur = resultat && resultat.succes
+          ? { ...resultat, titre: titreAide, backLabel: retourAide === 'about' ? 'À propos' : 'Accueil', retour: retourAide, canOpenExternal: false }
+          : { document, titre: titreAide, backLabel: retourAide === 'about' ? 'À propos' : 'Accueil', retour: retourAide, erreur: resultat?.erreur || 'Aide inaccessible.' };
+      } catch (error) {
+        state.documentLecteur = { document, titre: titreAide, backLabel: retourAide === 'about' ? 'À propos' : 'Accueil', retour: retourAide, erreur: 'Lecture impossible : ' + error };
+      }
+      go('document');
+    };
+  });
+
+  if (state.view === 'console') {
+    consoleController.attachEvents();
+  }
+
+  if (state.view === 'analyse') {
+    const a = state.analyseIndependante;
+    const pick = document.getElementById('btn-analyse-pick');
+    if (pick) pick.onclick = async () => { const chemin = await api.pick_folder(); if (chemin) { a.dossier = chemin; render(); } };
+    const run = document.getElementById('btn-analyse-run');
+    if (run) run.onclick = async () => {
+      run.disabled = true;
+      try {
+        const operation = await api.demarrer_analyse(a.dossier);
+        const plan = await suivreOperation(operation);
+        if (!plan || plan.erreur) throw new Error(plan && plan.erreur ? plan.erreur : 'analyse impossible');
+        a.plan = plan; go('analyse');
+      } catch (error) { toast('Analyse impossible : ' + error, 'error'); run.disabled = false; }
+    };
+    const create = document.getElementById('btn-analyse-create');
+    if (create) create.onclick = () => {
+      state.draft = { dossier: a.dossier, sources: [{ kind: 'folder', path: a.dossier }], plan: a.plan, etape: 'configuration' };
+      go('add');
+    };
+    const restart = document.getElementById('btn-analyse-restart');
+    if (restart) restart.onclick = () => { state.analyseIndependante = { dossier: null, plan: null }; go('analyse'); };
+    document.querySelectorAll('[data-third-party-run]').forEach(button => {
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const result = await suivreOperation(await api.lancer_outil_tiers(button.getAttribute('data-third-party-run'), a.plan));
+          if (!result || !result.success) throw new Error(result?.error || result?.erreur || 'exécution impossible');
+          a.thirdPartyResult = result;
+          render();
+          toast('Outil tiers terminé');
+        } catch (error) { toast('Outil tiers : ' + error, 'error'); button.disabled = false; }
+      };
+    });
+    document.querySelectorAll('[data-third-party-reject]').forEach(button => {
+      button.onclick = async () => {
+        const result = await api.rejeter_staging_outil_tiers(button.getAttribute('data-third-party-reject'));
+        if (result && result.succes) { a.thirdPartyResult = null; render(); toast('Staging supprimé'); }
+        else toast('Suppression du staging impossible', 'error');
+      };
+    });
+    document.querySelectorAll('[data-third-party-publish]').forEach(button => {
+      button.onclick = async () => {
+        const destination = await api.pick_folder();
+        if (!destination) return;
+        const result = await suivreOperation(await api.publier_staging_outil_tiers(button.getAttribute('data-third-party-publish'), destination));
+        if (result && result.succes) { a.thirdPartyResult = null; render(); toast('Staging validé et publié'); }
+        else toast('Publication impossible : ' + (result?.erreur || 'erreur inconnue'), 'error');
+      };
+    });
+  }
+
+  if (state.view === 'restaurations') {
+    document.querySelectorAll('[data-load-versions]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.getAttribute('data-load-versions'); button.disabled = true;
+        try { state.versionDetails[id] = await api.get_versions(id); go('restaurations'); }
+        catch (error) { toast('Historique inaccessible : ' + error, 'error'); button.disabled = false; }
+      };
+    });
+    document.querySelectorAll('[data-restore-direct]').forEach(button => {
+      button.onclick = async () => {
+        const [itemId, versionId] = button.getAttribute('data-restore-direct').split('|');
+        if (!confirm('Restaurer cet état de l’exemplaire ?')) return;
+        commencerChargement('Restauration de la version', 'restaurations'); await prochainRendu();
+        try {
+          const resultat = await suivreOperation(await api.demarrer_restauration_version(itemId, versionId));
+          if (!resultat || !resultat.succes) throw new Error(resultat?.erreur || 'restauration impossible');
+          state.audits[itemId] = resultat.rapport; toast('Version restaurée'); go('restaurations');
+        } catch (error) { echouerChargement('Échec de la restauration : ' + error); }
+      };
+    });
+    document.querySelectorAll('[data-empty-history-detail]').forEach(button => {
+      button.onclick = async () => {
+        state.selectedExemplar = await api.get_exemplaire(button.getAttribute('data-empty-history-detail'));
+        go('detail');
+      };
+    });
+  }
+
+  if (state.view === 'materialiser') {
+    const select = document.getElementById('f-material-item');
+    if (select) select.onchange = () => { state.materialisation.itemId = select.value; state.materialisation.preparation = null; state.materialisation.resultat = null; render(); };
+    const pick = document.getElementById('btn-material-pick');
+    if (pick) pick.onclick = async () => { const chemin = await api.pick_folder(); if (chemin) { state.materialisation.destination = chemin; state.materialisation.preparation = null; state.materialisation.resultat = null; render(); } };
+    const prepare = document.getElementById('btn-material-prepare');
+    if (prepare) prepare.onclick = async () => {
+      prepare.disabled = true;
+      try { state.materialisation.preparation = await api.preparer_materialisation(state.materialisation.itemId, state.materialisation.destination); render(); }
+      catch (error) { state.materialisation.preparation = { succes: false, erreur: String(error) }; render(); }
+    };
+    const copier = document.getElementById('btn-material-copy');
+    if (copier) copier.onclick = async () => {
+      commencerChargement('Création de la copie vérifiée', 'materialiser');
+      await prochainRendu();
+      try {
+        const resultat = await suivreOperation(await api.demarrer_materialisation(state.materialisation.itemId, state.materialisation.destination));
+        if (!resultat || !resultat.succes) throw new Error(resultat?.erreur || 'copie impossible');
+        state.materialisation.resultat = resultat;
+        state.materialisation.preparation = null;
+        toast('Copie vérifiée créée');
+        go('materialiser');
+      } catch (error) {
+        echouerChargement('Échec de la copie : ' + error);
+      }
+    };
+  }
+
+  if (state.view === 'maintenance') {
+    const audit = document.getElementById('btn-maintenance-audit');
+    if (audit) audit.onclick = () => go('health');
+    const lancer = (id, methode, message) => {
+      const button = document.getElementById(id); if (!button) return;
+      button.onclick = async () => { button.disabled = true; try { const r = await api[methode](); if (!r || !r.succes) throw new Error(r?.erreur || 'opération impossible'); toast(message); } catch (e) { toast('Opération impossible : ' + e, 'error'); } finally { button.disabled = false; } };
+    };
+    lancer('btn-maintenance-export', 'exporter_collection', 'Export créé dans la racine utilisateur');
+    lancer('btn-maintenance-backup', 'sauvegarder_donnees_locales', 'Sauvegarde créée dans la racine utilisateur');
+    const diagnostic = document.getElementById('btn-maintenance-diagnostic');
+    if (diagnostic) diagnostic.onclick = async () => { state.diagnostic = await api.get_diagnostic(); render(); };
+    const exportDiagnostic = document.getElementById('btn-export-diagnostic');
+    if (exportDiagnostic) exportDiagnostic.onclick = async () => {
+      exportDiagnostic.disabled = true;
+      try {
+        const resultat = await api.exporter_diagnostic();
+        if (resultat?.annule) { toast('Export du diagnostic annulé'); return; }
+        if (!resultat?.succes) throw new Error(resultat?.erreur || 'export impossible');
+        toast('Diagnostic exporté');
+      } catch (error) {
+        toast('Export du diagnostic impossible : ' + error, 'error');
+      } finally {
+        exportDiagnostic.disabled = false;
+      }
+    };
+    const openDataMaintenance = document.getElementById('btn-open-data-maintenance');
+    if (openDataMaintenance) openDataMaintenance.onclick = async () => {
+      const resultat = await api.ouvrir_dossier_donnees();
+      if (!resultat?.succes) toast(resultat?.erreur || 'Ouverture impossible', 'error');
+    };
+    const settings = document.getElementById('btn-maintenance-settings');
+    if (settings) settings.onclick = () => go('parametres');
+    const reanalyse = document.getElementById('btn-reanalyse-recoveries');
+    if (reanalyse) reanalyse.onclick = async () => {
+      state.recuperations = await api.reanalyser_recuperations();
+      render();
+    };
+    document.querySelectorAll('[data-open-recovery]').forEach(button => {
+      button.onclick = async () => {
+        const resultat = await api.ouvrir_emplacement_recuperation(button.getAttribute('data-open-recovery'));
+        if (!resultat?.succes) toast(resultat?.erreur || 'Ouverture impossible', 'error');
+      };
+    });
+    document.querySelectorAll('[data-retry-recovery]').forEach(button => {
+      button.onclick = async () => {
+        commencerChargement('Reprise du nettoyage', 'maintenance'); await prochainRendu();
+        const resultat = await suivreOperation(await api.demarrer_recuperation_suppression(button.getAttribute('data-retry-recovery')));
+        state.recuperations = await api.reanalyser_recuperations();
+        if (!resultat?.succes) { echouerChargement('Nettoyage encore incomplet : ' + (resultat?.erreur || 'erreur inconnue')); return; }
+        toast('Nettoyage terminé'); go('maintenance');
+      };
+    });
+  }
+
+  // Navigation Générale
+  const backCol = document.getElementById('btn-back-collection');
+  if (backCol) backCol.onclick = () => go('collection');
+
+  const btnOrphans = document.getElementById('btn-orphans');
+  if (btnOrphans) btnOrphans.onclick = () => go('orphans');
+
+  const btnSettings = document.getElementById('btn-settings');
+  if (btnSettings) btnSettings.onclick = () => go('parametres');
+
+  const btnHealth = document.getElementById('btn-health');
+  if (btnHealth) btnHealth.onclick = () => go('health');
+
+  const btnHome = document.getElementById('btn-home');
+  if (btnHome) btnHome.onclick = () => go('home');
+
+  const backAdd = document.getElementById('btn-back-add');
+  if (backAdd) backAdd.onclick = () => { state.draft.etape = 'resultat'; go('add'); };
+
+  const backAddChoice = document.getElementById('btn-back-add-choice');
+  if (backAddChoice) backAddChoice.onclick = () => { state.draft.etape = 'choix'; go('add'); };
+
+  const configureCreate = document.getElementById('btn-create-configure');
+  if (configureCreate) configureCreate.onclick = () => { state.draft.etape = 'configuration'; go('add'); };
+
+  const btnAdd = document.getElementById('btn-add');
+  if (btnAdd) btnAdd.onclick = () => { state.draft = { dossier: null, sources: [], plan: null, etape: 'choix' }; go('add'); };
+  const btnEmptyCreate = document.getElementById('btn-empty-create');
+  if (btnEmptyCreate) btnEmptyCreate.onclick = () => { state.draft = { dossier: null, sources: [], plan: null, etape: 'choix' }; go('add'); };
+  const btnDetailLibrary = document.getElementById('btn-detail-library');
+  if (btnDetailLibrary) btnDetailLibrary.onclick = () => go('collection');
+
+  const btnRefresh = document.getElementById('btn-refresh');
+  if (btnRefresh) btnRefresh.onclick = async () => {
+    btnRefresh.disabled = true;
+    btnRefresh.textContent = '…';
+    await prochainRendu();
+    if (await loadCollection()) toast('Collection actualisée');
+  };
+
+  // Écran Paramètres
+  if (state.view === 'parametres') {
+    document.querySelectorAll('[data-third-party-reject]').forEach(button => {
+      button.onclick = async () => {
+        const result = await api.rejeter_staging_outil_tiers(button.getAttribute('data-third-party-reject'));
+        if (result && result.succes) { state.thirdPartyStagings = state.thirdPartyStagings.filter(item => item.staging_id !== button.getAttribute('data-third-party-reject')); render(); toast('Staging supprimé'); }
+        else toast('Suppression du staging impossible', 'error');
+      };
+    });
+    document.querySelectorAll('[data-third-party-publish]').forEach(button => {
+      button.onclick = async () => {
+        const destination = await api.pick_folder();
+        if (!destination) return;
+        const stagingId = button.getAttribute('data-third-party-publish');
+        const result = await suivreOperation(await api.publier_staging_outil_tiers(stagingId, destination));
+        if (result && result.succes) { state.thirdPartyStagings = state.thirdPartyStagings.filter(item => item.staging_id !== stagingId); render(); toast('Staging validé et publié'); }
+        else toast('Publication impossible : ' + (result?.erreur || 'erreur inconnue'), 'error');
+      };
+    });
+    const arrr = document.getElementById('f-arrr-enabled');
+    if (arrr) arrr.onchange = () => {
+      if (arrr.checked && !state.parametres.third_party.warning_acknowledged) {
+        const confirme = confirm("Cette section active l’intégration d’outils tiers avancés. Ces outils ne sont ni développés ni maintenus par Détenir. Ils conservent leur propre fonctionnement et leurs licences. Détenir peut les détecter et journaliser leur exécution en staging, mais n'altère pas leur fonctionnement. Aucune opération ne sera lancée automatiquement.");
+        if (!confirme) { arrr.checked = false; return; }
+        state.parametres.third_party.warning_acknowledged = true;
+      }
+      state.parametres.third_party.arrr_enabled = arrr.checked;
+      render();
+    };
+    document.querySelectorAll('[data-third-party-enabled]').forEach(input => input.onchange = () => { state.parametres.third_party[input.getAttribute('data-third-party-enabled')].enabled = input.checked; });
+    document.querySelectorAll('[data-third-party-path]').forEach(input => input.oninput = () => { state.parametres.third_party[input.getAttribute('data-third-party-path')].executable_path = input.value.trim() || null; });
+    document.querySelectorAll('[data-third-party-pick]').forEach(button => button.onclick = async () => { const path = await api.pick_file(); if (path) { state.parametres.third_party[button.getAttribute('data-third-party-pick')].executable_path = path; render(); } });
+    const btnConsole = document.getElementById('btn-open-console');
+    if (btnConsole) btnConsole.onclick = () => go('console');
+    const btnOpenDataSettings = document.getElementById('btn-open-data-settings');
+    if (btnOpenDataSettings) btnOpenDataSettings.onclick = async () => {
+      const resultat = await api.ouvrir_dossier_donnees();
+      if (!resultat?.succes) toast(resultat?.erreur || 'Ouverture impossible', 'error');
+    };
+    const btnAbout = document.getElementById('btn-about');
+    if (btnAbout) btnAbout.onclick = async () => {
+      const resultat = await api.get_about();
+      state.aboutInfo = resultat && resultat.succes ? resultat : null;
+      go('about');
+    };
+    document.querySelectorAll('input[name="drm"]').forEach(input => {
+      input.onchange = () => { if (input.checked) state.parametres.comportement_drm = input.value; };
+    });
+    document.querySelectorAll('input[name="version-mode"]').forEach(input => {
+      input.onchange = () => { if (input.checked) state.parametres.mode_versions = input.value; };
+    });
+    const materialisation = document.getElementById('f-materialisation');
+    if (materialisation) materialisation.oninput = () => {
+      state.parametres.support_materialisation = materialisation.value;
+    };
+    document.querySelectorAll('[data-validation]').forEach(input => {
+      input.onchange = () => { state.parametres.validation[input.getAttribute('data-validation')] = input.checked; };
+    });
+    document.querySelectorAll('[data-theme-choice]').forEach(button => {
+      button.onclick = () => {
+        state.parametres.theme = button.getAttribute('data-theme-choice');
+        appliquerTheme(state.parametres.theme);
+        render();
+      };
+    });
+
+    const btnSaveSettings = document.getElementById('btn-save-settings');
+    if (btnSaveSettings) btnSaveSettings.onclick = async () => {
+      const selectedDrm = document.querySelector('input[name="drm"]:checked');
+      state.parametres.comportement_drm = selectedDrm ? selectedDrm.value : 'ignorer';
+      const selectedVersionMode = document.querySelector('input[name="version-mode"]:checked');
+      state.parametres.mode_versions = selectedVersionMode ? selectedVersionMode.value : 'deduplique';
+      state.parametres.support_materialisation = document.getElementById('f-materialisation').value.trim();
+      btnSaveSettings.disabled = true;
+      btnSaveSettings.textContent = 'Enregistrement…';
+      await prochainRendu();
+      try {
+        const saved = await api.sauvegarder_parametres(state.parametres);
+        if (!saved || saved.erreur) throw new Error(saved && saved.erreur ? saved.erreur : 'échec inconnu');
+        state.parametres = fusionnerParametres(saved);
+        if (api.get_third_party_status) {
+          const statut = await api.get_third_party_status();
+          state.thirdPartyStatus = statut && !statut.error ? statut : { tools: [] };
+        }
+        appliquerTheme(state.parametres.theme);
+        toast('Paramètres enregistrés');
+        go('collection');
+      } catch (error) {
+        console.error('Erreur paramètres :', error);
+        btnSaveSettings.disabled = false;
+        btnSaveSettings.textContent = 'Enregistrer les paramètres';
+        toast('Impossible d’enregistrer les paramètres', 'error');
+      }
+    };
+
+    const lancerExportLocal = (buttonId, methode, succes) => {
+      const bouton = document.getElementById(buttonId);
+      if (!bouton) return;
+      bouton.onclick = async () => {
+        const libelle = bouton.textContent;
+        bouton.disabled = true;
+        bouton.textContent = 'Préparation…';
+        try {
+          const resultat = await api[methode]();
+          if (!resultat || !resultat.succes) {
+            throw new Error(resultat && resultat.erreur ? resultat.erreur : 'opération impossible');
+          }
+          toast(succes);
+        } catch (error) {
+          console.error('Erreur de sauvegarde locale :', error);
+          toast('Opération impossible : ' + error, 'error');
+        } finally {
+          bouton.disabled = false;
+          bouton.textContent = libelle;
+        }
+      };
+    };
+    lancerExportLocal('btn-export-collection', 'exporter_collection', 'Export créé dans la racine utilisateur');
+    lancerExportLocal('btn-backup-data', 'sauvegarder_donnees_locales', 'Sauvegarde créée dans la racine utilisateur');
+    const btnClearCache = document.getElementById('btn-clear-cache');
+    if (btnClearCache) btnClearCache.onclick = async () => {
+      const confirme = confirm('Les images et données temporaires pourront être téléchargées ou reconstruites à nouveau. Aucun Exemplaire, version ou document personnel ne sera supprimé.\n\nVider le cache maintenant ?');
+      if (!confirme) return;
+      btnClearCache.disabled = true;
+      btnClearCache.textContent = 'Nettoyage…';
+      try {
+        const resultat = await api.vider_cache();
+        state.cacheMaintenance = resultat;
+        if (!resultat || !resultat.succes) throw new Error((resultat?.errors || []).join(' · ') || 'nettoyage impossible');
+        DetenirVisuals.clearContextualAccentCache();
+        state.items = state.items.map(item => {
+          const copie = { ...item };
+          delete copie.metadata_ui;
+          return copie;
+        });
+        if (state.selectedExemplar) {
+          const selection = { ...state.selectedExemplar };
+          delete selection.metadata_ui;
+          state.selectedExemplar = selection;
+        }
+        await actualiserTailleCache(false);
+        toast(`Cache vidé · ${Number(resultat.files_removed) || 0} fichier(s) · ${formatBytes(resultat.bytes_freed)}`);
+        render();
+      } catch (error) {
+        state.cacheMaintenance = state.cacheMaintenance || { succes: false, errors: [String(error)] };
+        toast('Nettoyage du cache impossible : ' + error, 'error');
+        render();
+      }
+    };
+  }
+
+  if (state.view === 'loading') {
+    const btnLoadingBack = document.getElementById('btn-loading-back');
+    if (btnLoadingBack) btnLoadingBack.onclick = () => go((state.loading && state.loading.retour) || 'collection');
+  }
+
+  if (state.view === 'health') {
+    const btnRestaurations = document.getElementById('btn-health-restorations');
+    if (btnRestaurations) btnRestaurations.onclick = () => go('restaurations');
+    const actualiserVersions = async () => {
+      const resumes = await api.get_resume_versions();
+      state.versions = resumes && !resumes.erreur ? resumes : state.versions;
+    };
+    const actualiserResumeSante = async () => {
+      if (!api.get_resume_sante_collection) return;
+      const resume = await api.get_resume_sante_collection();
+      state.resumeSante = resume && !resume.erreur ? resume : state.resumeSante;
+    };
+    const lancerAudit = async (itemId = null) => {
+      commencerChargement(
+        itemId ? 'Audit de l’exemplaire' : 'Audit de la collection',
+        'health'
+      );
+      await prochainRendu();
+      try {
+        const operation = itemId
+          ? await api.demarrer_audit_exemplaire(itemId)
+          : await api.demarrer_audit_collection();
+        const resultat = await suivreOperation(operation);
+        if (!resultat || !resultat.succes) {
+          throw new Error(resultat && resultat.erreur ? resultat.erreur : 'audit impossible');
+        }
+        (resultat.rapports || []).forEach(rapport => {
+          state.audits[rapport.exemplaire_id] = rapport;
+        });
+        await actualiserResumeSante();
+        toast('Audit terminé');
+        go('health');
+      } catch (error) {
+        echouerChargement('Échec de l’audit : ' + error);
+      }
+    };
+    const btnAuditAll = document.getElementById('btn-audit-all');
+    if (btnAuditAll) btnAuditAll.onclick = () => lancerAudit();
+    document.querySelectorAll('[data-audit-one]').forEach(button => {
+      button.onclick = () => lancerAudit(button.getAttribute('data-audit-one'));
+    });
+    document.querySelectorAll('[data-create-version]').forEach(button => {
+      button.onclick = async () => {
+        const itemId = button.getAttribute('data-create-version');
+        const mode = await choisirModeVersion();
+        if (!mode) return;
+        commencerChargement('Création du point de restauration', 'health');
+        await prochainRendu();
+        try {
+          const operation = await api.demarrer_creation_version(
+            itemId, mode, 'Point de restauration manuel'
+          );
+          const resultat = await suivreOperation(operation);
+          if (!resultat || !resultat.succes) throw new Error(resultat?.erreur || 'création impossible');
+          await actualiserVersions();
+          toast('Point de restauration créé');
+          go('health');
+        } catch (error) {
+          echouerChargement('Échec de la création de version : ' + error);
+        }
+      };
+    });
+    document.querySelectorAll('[data-approve-changes]').forEach(button => {
+      button.onclick = async () => {
+        const itemId = button.getAttribute('data-approve-changes');
+        const rapport = state.audits[itemId];
+        const choix = await classifierModifications(rapport);
+        if (!choix) return;
+        commencerChargement('Approbation des modifications', 'health');
+        await prochainRendu();
+        try {
+          const operation = await api.demarrer_approbation_changements(
+            itemId, choix.classifications, choix.note, choix.mode
+          );
+          const resultat = await suivreOperation(operation);
+          if (!resultat || !resultat.succes) throw new Error(resultat?.erreur || 'approbation impossible');
+          state.audits[itemId] = resultat.rapport;
+          await actualiserVersions();
+          toast('Modifications approuvées');
+          go('health');
+        } catch (error) {
+          echouerChargement('Échec de l’approbation : ' + error);
+        }
+      };
+    });
+    document.querySelectorAll('[data-restore-version]').forEach(button => {
+      button.onclick = async () => {
+        const itemId = button.getAttribute('data-restore-version');
+        const versions = await api.get_versions(itemId);
+        if (!Array.isArray(versions) || !versions.length) {
+          toast('Aucune version restaurable', 'error');
+          return;
+        }
+        const versionId = await choisirVersion(versions);
+        if (!versionId) return;
+        commencerChargement('Restauration de la version', 'health');
+        await prochainRendu();
+        try {
+          const operation = await api.demarrer_restauration_version(itemId, versionId);
+          const resultat = await suivreOperation(operation);
+          if (!resultat || !resultat.succes) throw new Error(resultat?.erreur || 'restauration impossible');
+          state.audits[itemId] = resultat.rapport;
+          toast('Version restaurée');
+          go('health');
+        } catch (error) {
+          echouerChargement('Échec de la restauration : ' + error);
+        }
+      };
+    });
+    const btnExport = document.getElementById('btn-export-audit');
+    if (btnExport) btnExport.onclick = async () => {
+      btnExport.disabled = true;
+      try {
+        const resultat = await api.exporter_dernier_audit();
+        if (!resultat || !resultat.succes) {
+          throw new Error(resultat && resultat.erreur ? resultat.erreur : 'export impossible');
+        }
+        toast('Rapports créés dans la racine utilisateur');
+      } catch (error) {
+        toast('Export impossible : ' + error, 'error');
+      } finally {
+        btnExport.disabled = false;
+      }
+    };
+  }
+
+  // Vue des exemplaires orphelins
+  if (state.view === 'orphans') {
+    document.querySelectorAll('[data-restore-orphan]').forEach(button => {
+      button.onclick = async () => {
+        const itemId = button.getAttribute('data-restore-orphan');
+        button.disabled = true;
+        button.textContent = 'Sélection du dossier…';
+        await prochainRendu();
+        try {
+          const chemin = await api.pick_folder();
+          if (!chemin) {
+            button.disabled = false;
+            button.textContent = 'Choisir le dossier restauré…';
+            toast('Restauration annulée');
+            return;
+          }
+          const restaure = await api.restaurer_orphelin(itemId, chemin);
+          if (!restaure?.succes) {
+            button.disabled = false;
+            button.textContent = 'Choisir le dossier restauré…';
+            toast(restaure?.erreur || 'Ce dossier ne peut pas être associé à l’exemplaire', 'error');
+            return;
+          }
+          toast('Exemplaire restauré dans la collection');
+          await loadCollection();
+        } catch (error) {
+          console.error('Erreur de restauration :', error);
+          button.disabled = false;
+          button.textContent = 'Choisir le dossier restauré…';
+          toast('Erreur pendant la restauration', 'error');
+        }
+      };
+    });
+
+    document.querySelectorAll('[data-delete-orphan]').forEach(button => {
+      button.onclick = async () => {
+        const itemId = button.getAttribute('data-delete-orphan');
+        if (!confirm('Supprimer uniquement l’historique de cet exemplaire introuvable ?')) return;
+        button.disabled = true;
+        button.textContent = 'Suppression…';
+        await prochainRendu();
+        try {
+          if (!await api.supprimer_historique_orphelin(itemId)) {
+            button.disabled = false;
+            button.textContent = 'Supprimer cet historique';
+            toast('Impossible de supprimer cet historique', 'error');
+            return;
+          }
+          toast('Historique supprimé');
+          await loadCollection();
+        } catch (error) {
+          console.error('Erreur de suppression :', error);
+          button.disabled = false;
+          button.textContent = 'Supprimer cet historique';
+          toast('Erreur pendant la suppression', 'error');
+        }
+      };
+    });
+  }
+
+  // Vue Collection - Filtres & Recherche
+  if (state.view === 'collection') {
+    document.querySelectorAll('[data-filter]').forEach(el => {
+      el.onclick = () => {
+        state.filterStatut = el.getAttribute('data-filter');
+        render();
+      };
+    });
+
+    const fSearch = document.getElementById('f-search');
+    if (fSearch) {
+      fSearch.oninput = (e) => {
+        state.searchQuery = e.target.value;
+        const filteredList = state.items.filter(i => {
+          const matchStatut = state.filterStatut === 'all' || i.statut === state.filterStatut;
+          const q = state.searchQuery.toLowerCase();
+          const matchQuery = !q || (i.titre && i.titre.toLowerCase().includes(q)) || (i.editeur && i.editeur.toLowerCase().includes(q));
+          return matchStatut && matchQuery;
+        });
+
+        const listContainer = document.querySelector('.list');
+        if (listContainer) {
+          listContainer.innerHTML = filteredList.length ? filteredList.map(renderLibraryCard).join('')
+            : state.items.length
+              ? `<div class="empty">Aucun résultat pour cette recherche.</div>`
+              : `<div class="empty ui-empty-state"><p>Aucun Exemplaire n’existe encore.</p><button type="button" class="primary-btn" id="btn-empty-create">Créer un Exemplaire</button></div>`;
+
+          attachCardEvents();
+          const emptyCreate = document.getElementById('btn-empty-create');
+          if (emptyCreate) emptyCreate.onclick = () => { state.draft = { dossier: null, sources: [], plan: null, etape: 'choix' }; go('add'); };
+        }
+      };
+    }
+    attachCardEvents();
+  }
+
+  function attachCardEvents() {
+    document.querySelectorAll('[data-open]').forEach(el => {
+      el.onclick = async () => {
+        const id = el.getAttribute('data-open');
+        state.selectedExemplar = await api.get_exemplaire(id);
+        go('detail');
+      };
+      el.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          el.click();
+        }
+      };
+    });
+  }
+
+  // Suppression
+  const btnOpenExemplaire = document.getElementById('btn-open-exemplaire');
+  if (btnOpenExemplaire) btnOpenExemplaire.onclick = async () => {
+    btnOpenExemplaire.disabled = true;
+    try {
+      const resultat = await api.ouvrir_dossier_exemplaire(state.selectedExemplar.id);
+      if (!resultat || !resultat.succes) {
+        throw new Error(resultat && resultat.erreur ? resultat.erreur : 'dossier introuvable');
+      }
+    } catch (error) {
+      toast('Impossible d’ouvrir le dossier : ' + error, 'error');
+    } finally {
+      btnOpenExemplaire.disabled = false;
+    }
+  };
+
+  document.querySelectorAll('[data-open-document]').forEach(button => {
+    button.onclick = async () => {
+      const document = button.getAttribute('data-open-document');
+      try {
+        const resultat = await api.lire_document_exemplaire(state.selectedExemplar.id, document);
+        state.documentLecteur = resultat && resultat.succes
+          ? resultat
+          : { document, erreur: resultat?.erreur || 'Document inaccessible.' };
+        go('document');
+      } catch (error) {
+        state.documentLecteur = { document, erreur: 'Lecture impossible : ' + error };
+        go('document');
+      }
+    };
+  });
+  const closeDocument = document.querySelector('[data-close-document]');
+  if (closeDocument) closeDocument.onclick = () => go(state.documentLecteur?.retour || 'detail');
+  document.querySelectorAll('[data-open-document-externe]').forEach(button => {
+    button.onclick = async () => {
+      const resultat = await api.ouvrir_document_exemplaire(state.selectedExemplar.id, button.getAttribute('data-open-document-externe'));
+      if (!resultat || !resultat.succes) toast('Document inaccessible : ' + (resultat?.erreur || ''), 'error');
+    };
+  });
+  document.querySelectorAll('[data-detail-changes]').forEach(button => {
+    button.onclick = () => { state.focusAudit = button.getAttribute('data-detail-changes'); go('health'); };
+  });
+  document.querySelectorAll('[data-detail-history]').forEach(button => { button.onclick = () => go('restaurations'); });
+  document.querySelectorAll('[data-detail-material]').forEach(button => {
+    button.onclick = () => {
+      state.materialisation = {
+        itemId: button.getAttribute('data-detail-material'),
+        destination: '',
+        preparation: null,
+        resultat: null,
+      };
+      go('materialiser');
+    };
+  });
+  document.querySelectorAll('[data-detail-audit]').forEach(button => {
+    button.onclick = async () => {
+      const itemId = button.getAttribute('data-detail-audit');
+      commencerChargement('Audit de l’exemplaire', 'detail'); await prochainRendu();
+      try {
+        const resultat = await suivreOperation(await api.demarrer_audit_exemplaire(itemId));
+        if (!resultat || !resultat.succes) throw new Error(resultat?.erreur || 'audit impossible');
+        (resultat.rapports || []).forEach(rapport => { state.audits[rapport.exemplaire_id] = rapport; });
+        go('detail');
+      } catch (error) { echouerChargement('Échec de l’audit : ' + error); }
+    };
+  });
+  document.querySelectorAll('[data-detail-version]').forEach(button => {
+    button.onclick = async () => {
+      const mode = await choisirModeVersion(); if (!mode) return;
+      const itemId = button.getAttribute('data-detail-version');
+      commencerChargement('Création du point de restauration', 'detail'); await prochainRendu();
+      try {
+        const resultat = await suivreOperation(await api.demarrer_creation_version(itemId, mode, 'Point de restauration manuel'));
+        if (!resultat || !resultat.succes) throw new Error(resultat?.erreur || 'création impossible');
+        state.versions = await api.get_resume_versions(); toast('Point de restauration créé'); go('detail');
+      } catch (error) { echouerChargement('Échec de la création de version : ' + error); }
+    };
+  });
+  const detailApprove = document.querySelector('[data-detail-approve]');
+  if (detailApprove) detailApprove.onclick = () => { state.focusAudit = state.selectedExemplar.id; go('health'); toast('Choisis « Approuver » dans le détail de l’audit.'); };
+
+  const btnDelete = document.getElementById('btn-delete');
+  if (btnDelete) {
+    btnDelete.onclick = async () => {
+      if (confirm('Retirer cet Exemplaire de Détenir ? Son dossier géré, ses versions et son historique d’audits seront nettoyés. Les caches partagés peuvent être conservés.')) {
+        btnDelete.disabled = true;
+        btnDelete.textContent = 'Suppression…';
+        await prochainRendu();
+        try {
+          const resultat = await suivreOperation(await api.demarrer_suppression_exemplaire(state.selectedExemplar.id));
+          state.selectedExemplar = null;
+          await loadCollection();
+          if (!resultat?.succes) {
+            toast('Exemplaire retiré, mais nettoyage incomplet. Consulte Maintenance.', 'error');
+            return;
+          }
+          toast('Exemplaire et données associées supprimés');
+        } catch (error) {
+          console.error('Erreur de suppression :', error);
+          btnDelete.disabled = false;
+          btnDelete.textContent = 'Supprimer cet exemplaire';
+          toast('Erreur pendant la suppression', 'error');
+        }
+      }
+    };
+  }
+
+  if (state.view === 'add') attachCreateEvents(api);
+
+  // Vue 'validate'
+  if (state.view === 'validate') {
+    const btnFinish = document.getElementById('btn-finish');
+    if (btnFinish) {
+      btnFinish.onclick = async () => {
+        toast('Exemplaire ajouté à la Collection');
+        await loadCollection();
+      };
+    }
+    const btnFix = document.getElementById('btn-fix');
+    if (btnFix) btnFix.onclick = () => go('add');
+    const btnMaterialize = document.getElementById('btn-finish-materialize');
+    if (btnMaterialize) btnMaterialize.onclick = async () => {
+      const items = await api.get_collection();
+      if (Array.isArray(items)) state.items = items;
+      else if (items?.error) { state.collectionError = items.error; go('collection-error'); return; }
+      state.materialisation = {
+        itemId: state.draft.resultat.exemplaire_id || '',
+        destination: '',
+        preparation: null,
+        resultat: null,
+      };
+      go('materialiser');
+    };
+  }
+}
+
+// Support Clavier Global (Échap pour retour)
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab' && state.metadataPanel) {
+    const dialog = document.querySelector('.metadata-dialog');
+    const actions = dialog ? [...dialog.querySelectorAll('button:not([disabled]), input:not([disabled])')]
+      .filter(element => element.getClientRects().length > 0) : [];
+    if (dialog && actions.length) {
+      const first = actions[0];
+      const last = actions.at(-1);
+      if (!dialog.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (state.metadataPanel) {
+      state.metadataPanel = null;
+      render();
+      return;
+    }
+    if (state.view === 'detail' || state.view === 'add' || state.view === 'health') {
+      go('collection');
+    }
+  }
+});
+
+// Initialisation
+window.addEventListener('pywebviewready', loadCollection);
+
+// Fallback d'initialisation au cas où 'pywebviewready' est déjà passé
+setTimeout(() => {
+  if (document.getElementById('app').innerHTML.includes('Chargement')) {
+    loadCollection();
+  }
+}, 300);
+</script>
+</body>
+</html>

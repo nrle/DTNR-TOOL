@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Détenir — laboratoire de restauration</title>
+  <style>
+    :root { color-scheme: dark; --bg:#111714; --panel:#19221e; --line:#304039; --text:#edf5f0; --muted:#9bb0a6; --accent:#75e0aa; --danger:#ff988f; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:15px/1.5 system-ui,-apple-system,sans-serif; background:radial-gradient(circle at top right,#213c31,var(--bg) 38%); color:var(--text); min-height:100vh; }
+    main { width:min(1100px,calc(100% - 32px)); margin:0 auto; padding:42px 0 70px; }
+    header { margin-bottom:28px; }
+    h1 { font-size:clamp(28px,5vw,50px); line-height:1.05; margin:0 0 12px; letter-spacing:-.04em; }
+    h2 { margin:0 0 16px; font-size:20px; }
+    p { color:var(--muted); max-width:760px; }
+    .badge { display:inline-block; padding:5px 10px; border:1px solid #936f31; color:#ffd783; border-radius:999px; font-size:12px; text-transform:uppercase; letter-spacing:.08em; margin-bottom:18px; }
+    .steps { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+    section { background:color-mix(in srgb,var(--panel) 92%,transparent); border:1px solid var(--line); border-radius:16px; padding:22px; box-shadow:0 20px 45px #0003; }
+    section.full { grid-column:1/-1; }
+    label { display:block; color:var(--muted); margin:12px 0 5px; font-size:13px; }
+    input[type=text] { width:100%; padding:11px 12px; background:#0e1512; color:var(--text); border:1px solid var(--line); border-radius:8px; }
+    input:focus { outline:2px solid #75e0aa66; border-color:var(--accent); }
+    .checks { display:flex; flex-wrap:wrap; gap:14px; margin:15px 0; }
+    .checks label { margin:0; }
+    button { appearance:none; border:0; border-radius:9px; padding:11px 16px; background:var(--accent); color:#092016; font-weight:750; cursor:pointer; }
+    button:hover { filter:brightness(1.08); }
+    button:disabled { opacity:.55; cursor:wait; }
+    .secondary { background:#34463e; color:var(--text); }
+    .warning { color:#ffd783; }
+    #status { margin:22px 0 10px; min-height:24px; color:var(--muted); }
+    #status.error { color:var(--danger); }
+    pre { min-height:190px; max-height:520px; overflow:auto; padding:18px; background:#080d0b; border:1px solid var(--line); border-radius:12px; color:#c8f8dc; white-space:pre-wrap; word-break:break-word; }
+    @media(max-width:760px) { .steps { grid-template-columns:1fr; } section.full { grid-column:auto; } main { width:min(100% - 20px,1100px); padding-top:24px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="badge">Expérimental — local uniquement</span>
+    <h1>Laboratoire de restauration</h1>
+    <p>Analyse, empaquette, vérifie et restaure un jeu portable simple. Cette interface ne lance jamais le jeu et ne garantit pas sa compatibilité.</p>
+  </header>
+
+  <div class="steps">
+    <section>
+      <h2>1. Analyser</h2>
+      <label for="source">Dossier source du jeu</label>
+      <input id="source" type="text" placeholder="/chemin/vers/MonJeu">
+      <label for="analysisName">Nom du jeu (aide au classement)</label>
+      <input id="analysisName" type="text" placeholder="Mon Jeu">
+      <div class="checks"><label><input id="analysisHashes" type="checkbox"> Calculer les SHA-256</label></div>
+      <button data-action="analyze">Analyser</button>
+    </section>
+
+    <section>
+      <h2>2. Créer le paquet</h2>
+      <label for="output">Dossier destiné aux paquets</label>
+      <input id="output" type="text" placeholder="/chemin/vers/paquets-test">
+      <label for="gameName">Nom du jeu</label>
+      <input id="gameName" type="text" placeholder="Mon Jeu">
+      <label for="executable">Exécutable relatif confirmé</label>
+      <input id="executable" type="text" placeholder="Game.exe">
+      <div class="checks">
+        <label><input id="createHashes" type="checkbox" checked> SHA-256</label>
+        <label><input id="createOverwrite" type="checkbox"> Écraser explicitement</label>
+      </div>
+      <button data-action="create">Créer</button>
+    </section>
+
+    <section>
+      <h2>3. Vérifier le paquet</h2>
+      <label for="package">Dossier du paquet</label>
+      <input id="package" type="text" placeholder="…/Mon Jeu.detnr-experimental">
+      <div class="checks"><button data-action="verify">Vérifier</button></div>
+    </section>
+
+    <section>
+      <h2>4. Restaurer</h2>
+      <label for="destination">Nouveau dossier de destination</label>
+      <input id="destination" type="text" placeholder="/chemin/vers/restauration/Mon Jeu">
+      <div class="checks"><label><input id="restoreOverwrite" type="checkbox"> Écraser explicitement</label></div>
+      <button data-action="restore">Restaurer et revérifier</button>
+    </section>
+
+    <section class="full">
+      <h2>5. Contrôle de lancement sans exécution</h2>
+      <p class="warning">Cette action retrouve seulement l’exécutable restauré et affiche la commande. Elle ne lance aucun programme.</p>
+      <button class="secondary" data-action="launch-check">Afficher la commande</button>
+    </section>
+  </div>
+
+  <div id="status">Prêt. Commence par sélectionner un petit jeu DRM-free.</div>
+  <pre id="result" aria-live="polite">Les rapports JSON apparaîtront ici.</pre>
+</main>
+<script>
+  const TOKEN = "__DETENIR_SESSION_TOKEN__";
+  const value = id => document.getElementById(id).value.trim();
+  const checked = id => document.getElementById(id).checked;
+  const payloads = {
+    analyze: () => ({source_directory:value("source"),game_name:value("analysisName"),calculate_hashes:checked("analysisHashes")}),
+    create: () => ({source_directory:value("source"),output_directory:value("output"),game_name:value("gameName"),executable_path:value("executable"),calculate_hashes:checked("createHashes"),overwrite:checked("createOverwrite")}),
+    verify: () => ({package_directory:value("package")}),
+    restore: () => ({package_directory:value("package"),destination_directory:value("destination"),overwrite:checked("restoreOverwrite")}),
+    "launch-check": () => ({package_directory:value("package"),restored_directory:value("destination")})
+  };
+  async function run(action, button) {
+    const status=document.getElementById("status"), result=document.getElementById("result");
+    status.className=""; status.textContent=`${action} en cours…`; button.disabled=true;
+    try {
+      const response=await fetch(`/api/${action}`,{method:"POST",headers:{"Content-Type":"application/json","X-Detenir-Token":TOKEN},body:JSON.stringify(payloads[action]())});
+      const data=await response.json();
+      result.textContent=JSON.stringify(data,null,2);
+      if(!response.ok || !data.success) throw new Error(data.error || `Erreur HTTP ${response.status}`);
+      status.textContent=`${action} terminé.`;
+      if(action==="create" && data.result.package_directory) document.getElementById("package").value=data.result.package_directory;
+    } catch(error) { status.className="error"; status.textContent=`Échec : ${error.message}`; }
+    finally { button.disabled=false; }
+  }
+  document.querySelectorAll("button[data-action]").forEach(button=>button.addEventListener("click",()=>run(button.dataset.action,button)));
+</script>
+</body>
+</html>
