@@ -7,7 +7,7 @@ from .chemins import CheminsDonnees
 
 PARAMETRES_PAR_DEFAUT = {
     "schema_version": 1,
-    "langue": None,
+    "langue": "en",
     "comportement_drm": "ignorer",
     "support_materialisation": "",
     "theme": "sable",
@@ -78,7 +78,7 @@ class ParametresManager:
         if resultat["mode_versions"] not in {"complete", "deduplique"}:
             resultat["mode_versions"] = PARAMETRES_PAR_DEFAUT["mode_versions"]
         if resultat["langue"] not in {"fr", "en"}:
-            resultat["langue"] = None
+            resultat["langue"] = PARAMETRES_PAR_DEFAUT["langue"]
         resultat["support_materialisation"] = str(resultat["support_materialisation"] or "")
         return resultat
 

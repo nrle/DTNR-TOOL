@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,7 +9,7 @@
 </head>
 <body>
 
-<div class="app" id="app"><div class="loading" data-i18n="app.loading">Chargement…</div></div>
+<div class="app" id="app"><div class="loading" data-i18n="app.loading">Loading…</div></div>
 <div class="toast" id="toast"></div>
 
 <script src="js/i18n.js"></script>
@@ -34,7 +34,7 @@ const COMP_GROUPS = [
 ];
 
 const PARAMETRES_DEFAUT = {
-  langue: null,
+  langue: 'en',
   comportement_drm: 'ignorer',
   support_materialisation: '',
   theme: 'sable',

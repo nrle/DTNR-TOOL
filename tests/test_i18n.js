@@ -15,7 +15,7 @@ const fr = JSON.parse(lire('../static/locales/fr.json'));
 const en = JSON.parse(lire('../static/locales/en.json'));
 const contexte = {
   window: {
-    navigator: { languages: ['en-GB'] },
+    navigator: { languages: ['fr-FR'] },
     document: { documentElement: { lang: '' } },
     NodeFilter: { SHOW_TEXT: 4 },
   },
@@ -25,9 +25,11 @@ vm.runInContext(script, contexte);
 const I18n = contexte.window.DetenirI18n;
 
 I18n.setCatalogs({ fr, en });
+assert.equal(I18n.getLocale(), 'en');
+assert.equal(contexte.window.document.documentElement.lang, 'en');
 assert.equal(I18n.detectSystemLanguage(['fr-CA']), 'fr');
 assert.equal(I18n.detectSystemLanguage(['de-DE']), 'en');
-assert.equal(I18n.resolveInitialLanguage(null, ['fr-FR']), 'fr');
+assert.equal(I18n.resolveInitialLanguage(null, ['fr-FR']), 'en');
 assert.equal(I18n.resolveInitialLanguage(null, ['es-ES']), 'en');
 assert.equal(I18n.resolveInitialLanguage('fr', ['en-US']), 'fr');
 
@@ -157,6 +159,8 @@ assert.equal(I18n.t('materialize.copy_target', { path: '/Volumes/Test' }), 'The 
 assert.equal(I18n.t('create.platform_data_applied', { platform: 'GOG' }), 'GOG data applied');
 
 const html = lire('../static/index.html');
+assert.match(html, /<html lang="en">/);
+assert.match(html, /langue: 'en'/);
 assert.match(html, /id="f-language"/);
 assert.match(html, /DetenirI18n\.setLocale\(language\.value\)/);
 assert.match(html, /api\.sauvegarder_parametres\(state\.parametres\)/);
@@ -165,4 +169,4 @@ assert.match(html, /health\.current_state\.one/);
 assert.match(html, /third_party\.runtime_required/);
 assert.match(html, /detail\.component_source/);
 
-console.log('I18n FR/EN : catalogues, fallback, détection, persistance UI et langue HTML vérifiés.');
+console.log('I18n FR/EN : anglais par défaut, fallback, persistance UI et langue HTML vérifiés.');

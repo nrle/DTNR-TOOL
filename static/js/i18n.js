@@ -14,7 +14,7 @@
   ].join(',');
 
   let catalogs = { fr: {}, en: {} };
-  let current = detectSystemLanguage();
+  let current = 'en';
   let loaded = false;
   let loading = null;
   let frenchToKey = new Map();
@@ -150,8 +150,8 @@
     return current;
   }
 
-  function resolveInitialLanguage(configured, languages) {
-    return SUPPORTED.includes(configured) ? configured : detectSystemLanguage(languages);
+  function resolveInitialLanguage(configured, _languages) {
+    return SUPPORTED.includes(configured) ? configured : 'en';
   }
 
   function formatDate(value, options = { dateStyle: 'medium' }) {

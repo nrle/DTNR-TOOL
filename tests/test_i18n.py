@@ -29,10 +29,12 @@ def test_langue_est_persistee_dans_les_parametres_existants(tmp_path):
     fichier = tmp_path / "parametres.json"
     manager = ParametresManager(str(fichier))
 
-    assert manager.get_parametres()["langue"] is None
+    assert manager.get_parametres()["langue"] == "en"
     assert manager.sauvegarder_parametres({"langue": "en", "theme": "symmetry"})["langue"] == "en"
     assert ParametresManager(str(fichier)).get_parametres()["langue"] == "en"
-    assert manager.sauvegarder_parametres({"langue": "de"})["langue"] is None
+    assert manager.sauvegarder_parametres({"langue": "fr"})["langue"] == "fr"
+    assert ParametresManager(str(fichier)).get_parametres()["langue"] == "fr"
+    assert manager.sauvegarder_parametres({"langue": "de"})["langue"] == "en"
 
 
 def test_api_charge_uniquement_les_deux_catalogues_embarques():
