@@ -9,9 +9,10 @@
 </head>
 <body>
 
-<div class="app" id="app"><div class="loading">Chargement…</div></div>
+<div class="app" id="app"><div class="loading" data-i18n="app.loading">Chargement…</div></div>
 <div class="toast" id="toast"></div>
 
+<script src="js/i18n.js"></script>
 <script src="js/ui-core.js"></script>
 <script src="js/api.js"></script>
 <script src="js/components/themes.js"></script>
@@ -24,15 +25,16 @@
 <script src="js/views/console.js"></script>
 <script>
 const COMP_GROUPS = [
-  {key:'fondamental', label:'Jeu'},
-  {key:'officiel', label:'Bonus officiels'},
-  {key:'documentaire', label:'Documentation'},
-  {key:'media', label:'Médias'},
-  {key:'communautaire', label:'Mods'},
-  {key:'memoire', label:'Bonus'},
+  {key:'fondamental', label:'Jeu', labelKey:'component.game'},
+  {key:'officiel', label:'Bonus officiels', labelKey:'component.official_bonus'},
+  {key:'documentaire', label:'Documentation', labelKey:'component.documentation'},
+  {key:'media', label:'Médias', labelKey:'component.media'},
+  {key:'communautaire', label:'Mods', labelKey:'component.mods'},
+  {key:'memoire', label:'Bonus', labelKey:'component.bonus'},
 ];
 
 const PARAMETRES_DEFAUT = {
+  langue: null,
   comportement_drm: 'ignorer',
   support_materialisation: '',
   theme: 'sable',
@@ -63,12 +65,21 @@ function fusionnerParametres(parametres = {}) {
 }
 
 const CRITERES_VALIDATION = [
-  ['coherence', 'Cohérence'],
-  ['provenance', 'Provenance'],
-  ['completude', 'Complétude'],
-  ['integrite', 'Intégrité'],
-  ['contenu_minimal', 'Contenu minimal'],
+  ['coherence', 'Cohérence', 'validation.coherence'],
+  ['provenance', 'Provenance', 'validation.provenance'],
+  ['completude', 'Complétude', 'validation.completeness'],
+  ['integrite', 'Intégrité', 'validation.integrity'],
+  ['contenu_minimal', 'Contenu minimal', 'validation.minimum_content'],
 ];
+
+function auditStatusLabel(statut) {
+  const key = String(statut || 'non_audite').replace('-', '_');
+  return DetenirI18n.t(`audit.${key}`);
+}
+
+function recoveryStatusLabel(statut) {
+  return DetenirI18n.t(`recovery.${statut || 'unknown'}`);
+}
 
 const UI = DetenirUI.components;
 const CONSOLE_EXTERNE = window.location.hash === '#console-externe';
@@ -147,7 +158,7 @@ function esc(s) {
 
 function toast(msg, variant = '') {
     const t = document.getElementById('toast');
-    t.textContent = msg;
+    t.textContent = DetenirI18n.translateText(msg);
     t.classList.toggle('error', variant === 'error');
     t.classList.add('show');
     setTimeout(() => {
@@ -233,6 +244,7 @@ function afficherModaleDoublon(doublon) {
       </div>
     `;
     document.body.appendChild(overlay);
+    DetenirI18n.translateTree(overlay);
 
     const fermer = (choix) => { document.body.removeChild(overlay); resolve(choix); };
     overlay.querySelector('#modale-remplacer').onclick = () => fermer('remplacer');
@@ -259,6 +271,7 @@ function creerOverlay(contenu) {
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(32,36,31,.62);display:flex;align-items:center;justify-content:center;z-index:1000;padding:20px;';
   overlay.innerHTML = `<div style="background:var(--paper-raised);border:1px solid var(--line);max-width:520px;width:100%;max-height:86vh;overflow:auto;padding:22px;box-shadow:0 10px 30px rgba(0,0,0,.28);">${contenu}</div>`;
   document.body.appendChild(overlay);
+  DetenirI18n.translateTree(overlay);
   return overlay;
 }
 
@@ -341,7 +354,7 @@ function choisirVersion(versions) {
   return new Promise(resolve => {
     const boutons = [...versions].reverse().map(version => `
       <button type="button" class="secondary-btn" data-version-id="${esc(version.id)}">
-        ${esc(new Date(version.cree_le).toLocaleString())} — ${esc(version.raison || 'Version')} — ${version.mode === 'complete' ? 'copie complète' : 'dédupliquée'}
+        ${esc(DetenirI18n.formatDate(version.cree_le, { dateStyle: 'medium', timeStyle: 'short' }))} — ${esc(version.raison || 'Version')} — ${version.mode === 'complete' ? 'copie complète' : 'dédupliquée'}
       </button>`).join('');
     const overlay = creerOverlay(`
       <h3 style="margin-top:0;">Restaurer une version</h3>
@@ -357,7 +370,11 @@ function choisirVersion(versions) {
 }
 
 function statusLabel(s) {
-  return s === 'full' ? 'Détenable' : s === 'part' ? 'Partiel' : 'Non détenable';
+  return s === 'full'
+    ? DetenirI18n.t('status.durable')
+    : s === 'part'
+      ? DetenirI18n.t('status.partial')
+      : DetenirI18n.t('status.not_durable');
 }
 
 function metadataUI(item) {
@@ -501,6 +518,7 @@ async function validerEtConstruire(plan) {
 async function loadCollection() {
   try {
     const api = getApi();
+    await DetenirI18n.load(api.get_locales ? () => api.get_locales() : null);
     if (CONSOLE_EXTERNE) {
       const parametres = api.get_parametres ? await api.get_parametres() : PARAMETRES_DEFAUT;
       state.parametres = {
@@ -508,6 +526,7 @@ async function loadCollection() {
         ...(parametres || {}),
         validation: { ...PARAMETRES_DEFAUT.validation, ...((parametres || {}).validation || {}) }
       };
+      DetenirI18n.setLocale(DetenirI18n.resolveInitialLanguage(state.parametres.langue));
       appliquerTheme(state.parametres.theme);
       go('console');
       return true;
@@ -542,6 +561,7 @@ async function loadCollection() {
       state.recuperations = Array.isArray(recuperations) ? recuperations : [];
     }
     state.parametres = fusionnerParametres(parametres || {});
+    DetenirI18n.setLocale(DetenirI18n.resolveInitialLanguage(state.parametres.langue));
     appliquerTheme(state.parametres.theme);
     go(state.collectionError ? 'collection-error' : 'home');
     return true;
@@ -573,10 +593,15 @@ function renderHome() {
 
 function renderCollectionError() {
   const erreur = state.collectionError || {};
+  const message = erreur.code === 'collection_unreadable'
+    ? DetenirI18n.t('error.collection_message')
+    : erreur.code === 'collection_unavailable'
+      ? DetenirI18n.t('error.collection_unavailable')
+      : DetenirI18n.translateText(erreur.message || DetenirI18n.t('error.collection_fallback'));
   return `<div class="screen">
     <div class="page-kicker">Mode protection</div>
     <h2 class="screen-title">Impossible de lire la bibliothèque</h2>
-    <div class="notice"><strong>${esc(erreur.message || 'L’index de Détenir est illisible ou indisponible.')}</strong><br><br>Aucun Exemplaire sur disque n’a été supprimé. Détenir évite les opérations d’écriture afin de protéger les données existantes.</div>
+    <div class="notice"><strong>${esc(message)}</strong><br><br>Aucun Exemplaire sur disque n’a été supprimé. Détenir évite les opérations d’écriture afin de protéger les données existantes.</div>
     ${erreur.technical_detail ? `<details><summary>Détail technique</summary><div class="recovery-path">${esc(erreur.technical_detail)}</div></details>` : ''}
     <button type="button" class="primary-btn" id="btn-collection-retry">Réessayer</button>
     <button type="button" class="secondary-btn" id="btn-collection-diagnostic">Ouvrir Maintenance / Diagnostic</button>
@@ -590,7 +615,7 @@ function renderAnalyse() {
   const plan = a.plan;
   const metadata = metadataUI(plan);
   const metadataFields = metadata.fields || {};
-  const groupes = COMP_GROUPS.map(g => [g.label, (plan.composants || []).filter(c => c.type === g.key).length]).filter(([, n]) => n);
+  const groupes = COMP_GROUPS.map(g => [DetenirI18n.t(g.labelKey), (plan.composants || []).filter(c => c.type === g.key).length]).filter(([, n]) => n);
   const provenance = provenancePrincipale(plan);
   const outils = plan.outils_tiers_eligibles || [];
   const execution = a.thirdPartyResult;
@@ -613,7 +638,7 @@ function renderAnalyse() {
     <div class="tool-list">${groupes.map(([nom, n]) => `<div class="tool-panel"><h3>${esc(nom)}</h3><p>${n} fichier${n > 1 ? 's' : ''} détecté${n > 1 ? 's' : ''}.</p></div>`).join('') || '<div class="empty">Aucun composant détecté.</div>'}</div>
     ${plan.alerte_drm ? `<div class="notice">${esc(plan.alerte_drm)}</div>` : ''}
     ${outils.length ? `<section class="tool-panel"><h3>Outils tiers éligibles</h3><p>Exécution manuelle uniquement, dans une zone de staging.</p>${outils.map(outil => `<button type="button" class="secondary-btn" data-third-party-run="${esc(outil.tool_id)}">Lancer ${esc(outil.label)}</button>`).join(' ')}</section>` : ''}
-    ${execution ? `<section class="tool-panel"><h3>Résultat ${esc(execution.tool_id || 'outil tiers')}</h3><p>${execution.success ? 'Résultat conservé dans le staging pour validation.' : esc(execution.error || 'Échec')}</p><div class="screen-sub">Créés : ${(execution.created_files || []).length} · Modifiés : ${(execution.modified_files || []).length} · Supprimés : ${(execution.deleted_files || []).length}</div>${execution.staging_id ? `<button type="button" class="primary-btn" data-third-party-publish="${esc(execution.staging_id)}">Valider et publier…</button> <button type="button" class="danger-btn" data-third-party-reject="${esc(execution.staging_id)}">Rejeter et supprimer le staging</button>` : ''}</section>` : ''}
+    ${execution ? `<section class="tool-panel"><h3>Résultat ${esc(execution.tool_id || 'outil tiers')}</h3><p>${execution.success ? 'Résultat conservé dans le staging pour validation.' : esc(execution.error || 'Échec')}</p><div class="screen-sub">${esc(DetenirI18n.t('analyse.third_party_counts', { created: (execution.created_files || []).length, modified: (execution.modified_files || []).length, deleted: (execution.deleted_files || []).length }))}</div>${execution.staging_id ? `<button type="button" class="primary-btn" data-third-party-publish="${esc(execution.staging_id)}">Valider et publier…</button> <button type="button" class="danger-btn" data-third-party-reject="${esc(execution.staging_id)}">Rejeter et supprimer le staging</button>` : ''}</section>` : ''}
     <button type="button" class="primary-btn" id="btn-analyse-create">Continuer vers Créer un exemplaire</button>
     <button type="button" class="secondary-btn" data-enrich-metadata="analyse">Enrichir les informations</button>
     <button type="button" class="secondary-btn" id="btn-analyse-restart">Analyser un autre dossier</button>
@@ -624,7 +649,7 @@ function renderRestaurations() {
   const lignes = (state.items || []).map(item => {
     const versions = state.versionDetails[item.id] || [];
     const resume = state.versions[item.id] || {};
-    return `<div class="tool-panel"><h3>${esc(item.titre)}</h3>${resume.nombre ? `<p>${resume.nombre} état${resume.nombre === 1 ? '' : 's'} disponible${resume.nombre === 1 ? '' : 's'}.</p>` : '<p>Aucun point de restauration n’a encore été créé.</p>'}${versions.length ? versions.slice().reverse().map(v => `<div class="version-row"><b>${esc(v.raison || 'Point de restauration')}</b><div class="health-detail">${esc(new Date(v.cree_le).toLocaleString())} · ${formatBytes(v.taille_octets || 0)} · ${esc(v.mode || '')}</div><button type="button" class="secondary-btn" data-restore-direct="${esc(item.id)}|${esc(v.id)}">Restaurer cet état</button></div>`).join('') : resume.nombre ? `<button type="button" class="secondary-btn" data-load-versions="${esc(item.id)}">Afficher les états</button>` : `<button type="button" class="secondary-btn" data-empty-history-detail="${esc(item.id)}">Ouvrir la fiche pour créer un point</button>`}</div>`;
+    return `<div class="tool-panel"><h3 data-i18n-ignore>${esc(item.titre)}</h3>${resume.nombre ? `<p>${resume.nombre} état${resume.nombre === 1 ? '' : 's'} disponible${resume.nombre === 1 ? '' : 's'}.</p>` : '<p>Aucun point de restauration n’a encore été créé.</p>'}${versions.length ? versions.slice().reverse().map(v => `<div class="version-row"><b data-i18n-ignore>${esc(v.raison || 'Point de restauration')}</b><div class="health-detail">${esc(DetenirI18n.formatDate(v.cree_le, { dateStyle: 'medium', timeStyle: 'short' }))} · ${formatBytes(v.taille_octets || 0)} · ${esc(v.mode || '')}</div><button type="button" class="secondary-btn" data-restore-direct="${esc(item.id)}|${esc(v.id)}">Restaurer cet état</button></div>`).join('') : resume.nombre ? `<button type="button" class="secondary-btn" data-load-versions="${esc(item.id)}">Afficher les états</button>` : `<button type="button" class="secondary-btn" data-empty-history-detail="${esc(item.id)}">Ouvrir la fiche pour créer un point</button>`}</div>`;
   }).join('') || '<div class="empty ui-empty-state"><p>Aucun Exemplaire à restaurer.</p><button type="button" class="secondary-btn" data-back="collection">Choisir un Exemplaire dans la Bibliothèque</button></div>';
   return `<div class="screen"><button type="button" class="back" data-back="health">← Retour</button><h2 class="screen-title">Restaurations</h2><div class="screen-sub">Les restaurations reconstruisent uniquement un exemplaire géré par Détenir.</div><div class="tool-list">${lignes}</div></div>`;
 }
@@ -644,7 +669,7 @@ function renderMaterialiser() {
     ${exemplaire ? `<div class="tool-panel material-support-note"><h3>Note de support prévue</h3><p>${esc(exemplaire.support_materialisation || 'Aucune note renseignée.')}</p><div class="settings-help">Information uniquement — ne modifie ni la destination ni la copie.</div></div>` : ''}
     <div class="field"><label>Dossier parent de la copie</label><div class="path-row"><input value="${esc(m.destination || '')}" placeholder="Aucun emplacement choisi" readonly/><button type="button" class="btn-small" id="btn-material-pick">Choisir…</button></div></div>
     <button type="button" class="primary-btn" id="btn-material-prepare" ${(m.itemId && m.destination) ? '' : 'disabled'}>Vérifier la destination</button>
-    ${p ? `<div class="tool-panel ui-panel" style="margin-top:16px;"><h3>${p.succes ? 'Destination prête' : 'Préparation impossible'}</h3><p>${esc(p.message || p.erreur || '')}</p>${p.succes ? `<div class="meta-grid"><div><b>Taille</b>${formatBytes(p.taille_octets)}</div><div><b>Espace libre</b>${formatBytes(p.espace_libre_octets)}</div></div><div class="screen-sub">La copie sera créée dans : ${esc(p.cible || p.destination || '')}</div>${p.pret ? '<button type="button" class="primary-btn" id="btn-material-copy">Créer la copie vérifiée</button>' : ''}` : ''}</div>` : ''}
+    ${p ? `<div class="tool-panel ui-panel" style="margin-top:16px;"><h3>${p.succes ? 'Destination prête' : 'Préparation impossible'}</h3><p>${esc(p.message || p.erreur || '')}</p>${p.succes ? `<div class="meta-grid"><div><b>Taille</b>${formatBytes(p.taille_octets)}</div><div><b>Espace libre</b>${formatBytes(p.espace_libre_octets)}</div></div><div class="screen-sub"><span>${esc(DetenirI18n.t('materialize.copy_target', { path: '' })).trim()}</span> <span class="path-text">${esc(p.cible || p.destination || '')}</span></div>${p.pret ? '<button type="button" class="primary-btn" id="btn-material-copy">Créer la copie vérifiée</button>' : ''}` : ''}</div>` : ''}
     ${resultat ? `<div class="tool-panel ui-panel" style="margin-top:16px;"><h3>${resultat.succes ? 'Copie terminée' : 'Copie impossible'}</h3><p>${esc(resultat.message || resultat.erreur || '')}</p>${resultat.destination ? `<div class="recovery-path">${esc(resultat.destination)}</div>` : ''}</div>` : ''}
   </div>`;
 }
@@ -653,22 +678,24 @@ function renderMaintenance() {
   const recuperations = state.recuperations || [];
   const diagnostic = state.diagnostic;
   const diagnosticTexte = diagnostic && diagnostic.succes
-    ? `${diagnostic.exemplaires_indexes === null ? 'Index illisible' : `${diagnostic.exemplaires_indexes} entrée(s) indexée(s)`} · Python ${diagnostic.version_python}`
+    ? `${diagnostic.exemplaires_indexes === null
+      ? DetenirI18n.t('maintenance.index_unreadable')
+      : DetenirI18n.t(diagnostic.exemplaires_indexes === 1 ? 'maintenance.indexed.one' : 'maintenance.indexed.many', { count: diagnostic.exemplaires_indexes })} · Python ${diagnostic.version_python}`
     : diagnostic?.erreur;
   const cacheLabel = state.cacheSize?.loading
-    ? 'Cache : calcul en cours…'
+    ? DetenirI18n.t('maintenance.cache_loading')
     : state.cacheSize?.succes
-      ? `Cache : ${formatBytes(state.cacheSize.bytes)}`
-      : 'Taille indisponible';
+      ? DetenirI18n.t('maintenance.cache_size', { size: formatBytes(state.cacheSize.bytes) })
+      : DetenirI18n.t('maintenance.cache_unavailable');
   const cartes = recuperations.length ? recuperations.map(r => `<div class="tool-panel">
-    <h3>${esc(r.nature || 'Récupération')} · ${esc(r.etat || 'inconnu')}</h3>
+    <h3>${esc(r.nature || DetenirI18n.t('maintenance.recovery'))} · ${esc(recoveryStatusLabel(r.etat))}</h3>
     <p>${esc(r.explication || 'Cette trace a été conservée sans modification.')}</p>
     ${r.raison_non_automatique ? `<div class="notice">Pourquoi aucune action automatique : ${esc(r.raison_non_automatique)}</div>` : ''}
     <div class="recovery-path">${esc(r.chemin || '')}</div>
     ${r.recovery_id ? `<button type="button" class="secondary-btn" data-open-recovery="${esc(r.recovery_id)}">Ouvrir l’emplacement</button>` : ''}
     ${r.etat === 'a_nettoyer' && r.recovery_id ? `<button type="button" class="primary-btn" data-retry-recovery="${esc(r.recovery_id)}">Reprendre le nettoyage</button>` : ''}
   </div>`).join('') : '<div class="tool-panel"><p>Aucune transaction abandonnée détectée.</p></div>';
-  return `<div class="screen"><button type="button" class="back" data-home>← Retour</button><h2 class="screen-title">Outils / maintenance</h2><div class="screen-sub">Actions locales d’export, de sauvegarde et de diagnostic.</div><div class="cache-size" role="status">${esc(cacheLabel)}</div><button type="button" class="secondary-btn" id="btn-maintenance-audit" ${state.collectionError ? 'disabled' : ''}>Auditer toute la collection</button><button type="button" class="secondary-btn" id="btn-maintenance-export" ${state.collectionError ? 'disabled' : ''}>Exporter l’index de collection</button><button type="button" class="secondary-btn" id="btn-maintenance-backup" ${state.collectionError ? 'disabled' : ''}>Sauvegarder les données locales</button><button type="button" class="secondary-btn" id="btn-maintenance-diagnostic">Actualiser le diagnostic</button><button type="button" class="secondary-btn" id="btn-export-diagnostic">Exporter le diagnostic</button><button type="button" class="secondary-btn" id="btn-open-data-maintenance">Ouvrir l’emplacement des données</button><button type="button" class="secondary-btn" id="btn-maintenance-settings">Paramètres de Détenir</button>${state.collectionError ? '<div class="notice">Les opérations utilisant la collection restent désactivées tant que son index est illisible.</div>' : ''}${diagnostic ? `<div class="tool-panel" style="margin-top:16px;"><h3>Diagnostic</h3><p>${esc(diagnosticTexte)}</p><div class="recovery-path">${esc(diagnostic.dossier_donnees || '')}</div><div class="health-detail">Racine : ${diagnostic.racine?.lecture ? 'lisible' : 'illisible'} · ${diagnostic.racine?.ecriture ? 'inscriptible' : 'non inscriptible'}<br>Collection : ${diagnostic.collection?.presente ? 'présente' : 'absente'} · ${diagnostic.collection?.lisible ? 'lisible' : 'illisible'}<br>Verrou : ${esc(diagnostic.verrou?.etat || 'inconnu')}</div></div>` : ''}<div class="section-label">Récupérations après crash</div><button type="button" class="secondary-btn" id="btn-reanalyse-recoveries">Réanalyser</button>${cartes}</div>`;
+  return `<div class="screen"><button type="button" class="back" data-home>← Retour</button><h2 class="screen-title">Outils / maintenance</h2><div class="screen-sub">Actions locales d’export, de sauvegarde et de diagnostic.</div><div class="cache-size" role="status">${esc(cacheLabel)}</div><button type="button" class="secondary-btn" id="btn-maintenance-audit" ${state.collectionError ? 'disabled' : ''}>Auditer toute la collection</button><button type="button" class="secondary-btn" id="btn-maintenance-export" ${state.collectionError ? 'disabled' : ''}>Exporter l’index de collection</button><button type="button" class="secondary-btn" id="btn-maintenance-backup" ${state.collectionError ? 'disabled' : ''}>Sauvegarder les données locales</button><button type="button" class="secondary-btn" id="btn-maintenance-diagnostic">Actualiser le diagnostic</button><button type="button" class="secondary-btn" id="btn-export-diagnostic">Exporter le diagnostic</button><button type="button" class="secondary-btn" id="btn-open-data-maintenance">Ouvrir l’emplacement des données</button><button type="button" class="secondary-btn" id="btn-maintenance-settings">Paramètres de Détenir</button>${state.collectionError ? '<div class="notice">Les opérations utilisant la collection restent désactivées tant que son index est illisible.</div>' : ''}${diagnostic ? `<div class="tool-panel" style="margin-top:16px;"><h3>Diagnostic</h3><p>${esc(diagnosticTexte)}</p><div class="recovery-path">${esc(diagnostic.dossier_donnees || '')}</div><div class="health-detail">${DetenirI18n.t('maintenance.root')} : ${diagnostic.racine?.lecture ? DetenirI18n.t('maintenance.readable') : DetenirI18n.t('maintenance.unreadable')} · ${diagnostic.racine?.ecriture ? DetenirI18n.t('maintenance.writable') : DetenirI18n.t('maintenance.not_writable')}<br>${DetenirI18n.t('maintenance.collection')} : ${diagnostic.collection?.presente ? DetenirI18n.t('maintenance.present') : DetenirI18n.t('maintenance.absent')} · ${diagnostic.collection?.lisible ? DetenirI18n.t('maintenance.readable') : DetenirI18n.t('maintenance.unreadable')}<br>${DetenirI18n.t('maintenance.lock')} : ${esc(diagnostic.verrou?.etat || DetenirI18n.t('recovery.unknown'))}</div></div>` : ''}<div class="section-label">Récupérations après crash</div><button type="button" class="secondary-btn" id="btn-reanalyse-recoveries">Réanalyser</button>${cartes}</div>`;
 }
 
 function renderLibraryCard(item) {
@@ -691,7 +718,7 @@ function renderLibraryCard(item) {
           <div class="game-card-badges">
             ${provenance ? `<span class="metadata-chip">${esc(provenance)}</span>` : ''}
             ${item.version !== undefined && item.version !== null ? `<span class="metadata-chip">v${esc(item.version)}</span>` : ''}
-            <span class="health-pill ${esc(audit ? audit.statut : '')}">${esc(audit ? `Santé : ${audit.statut}` : 'Santé : non auditée')}</span>
+            <span class="health-pill ${esc(audit ? audit.statut : '')}">${esc(DetenirI18n.t('common.health'))} : ${esc(auditStatusLabel(audit?.statut))}</span>
           </div>
         </div>
         <div class="game-card-state">${UI.badge(statusLabel(item.statut), esc(item.statut))}${DetenirVisuals.icon('arrow', { size: 17 })}</div>
@@ -784,11 +811,11 @@ function renderHealth() {
     return `
       <article class="health-card ${esc(statut)}">
         <div class="card-title">${esc(item.titre || 'Exemplaire sans titre')}</div>
-        <div class="health-state">${esc(rapport ? statut : 'Non audité')}</div>
-        <div class="health-detail">${esc(rapport ? rapport.resume : 'Aucun contrôle d’intégrité enregistré.')}</div>
-        ${rapport ? `<div class="health-detail">${esc(new Date(rapport.audite_le).toLocaleString())} · ${rapport.nombre_fichiers || 0} fichiers · ${formatBytes(rapport.taille_octets || 0)}</div>` : ''}
-        <div class="health-detail">${versions.nombre || 0} version${versions.nombre === 1 ? '' : 's'} restaurable${versions.nombre === 1 ? '' : 's'}</div>
-        ${anomalies.length ? `<div class="health-detail">${anomalies.length} fichier(s) concerné(s) : ${esc(anomalies.slice(0, 3).join(', '))}${anomalies.length > 3 ? '…' : ''}</div>` : ''}
+        <div class="health-state">${esc(rapport ? auditStatusLabel(statut) : DetenirI18n.t('status.not_audited'))}</div>
+        <div class="health-detail">${esc(rapport ? DetenirI18n.translateText(rapport.resume) : DetenirI18n.t('health.no_control'))}</div>
+        ${rapport ? `<div class="health-detail">${esc(DetenirI18n.formatDate(rapport.audite_le, { dateStyle: 'medium', timeStyle: 'short' }))} · ${esc(DetenirI18n.t((rapport.nombre_fichiers || 0) === 1 ? 'count.file.one' : 'count.file.many', { count: rapport.nombre_fichiers || 0 }))} · ${formatBytes(rapport.taille_octets || 0)}</div>` : ''}
+        <div class="health-detail">${esc(DetenirI18n.t((versions.nombre || 0) === 1 ? 'count.version.one' : 'count.version.many', { count: versions.nombre || 0 }))}</div>
+        ${anomalies.length ? `<div class="health-detail"><span>${esc(DetenirI18n.t('health.affected_files', { count: anomalies.length }))}</span> <span class="path-text" data-i18n-ignore>${esc(anomalies.slice(0, 3).join(', '))}${anomalies.length > 3 ? '…' : ''}</span></div>` : ''}
         <button type="button" class="secondary-btn" data-audit-one="${esc(item.id)}">Auditer cet exemplaire</button>
         ${rapport && rapport.statut === 'sain' ? `<button type="button" class="secondary-btn" data-create-version="${esc(item.id)}">Créer un point de restauration</button>` : ''}
         ${rapport && rapport.statut === 'altere' ? `<button type="button" class="secondary-btn" data-approve-changes="${esc(item.id)}">Approuver et créer une version</button>` : ''}
@@ -799,7 +826,7 @@ function renderHealth() {
     <div class="screen">
       <button type="button" class="back" data-back="home">← Retour</button>
       <h2 class="screen-title">Contrôler & restaurer</h2>
-      <div class="screen-sub">État actuel : ${compte('total')} exemplaire${compte('total') === 1 ? '' : 's'} dans la collection. Les audits historiques restent conservés séparément.</div>
+      <div class="screen-sub">${esc(DetenirI18n.t(compte('total') === 1 ? 'health.current_state.one' : 'health.current_state.many', { count: compte('total') }))}</div>
       <div class="health-grid">
         <div class="health-stat"><div class="n">${compte('sain')}</div><div class="l">Sains</div></div>
         <div class="health-stat"><div class="n">${compte('altere') + compte('erreur')}</div><div class="l">À examiner</div></div>
@@ -815,10 +842,10 @@ function renderHealth() {
 
 function formatBytes(octets) {
   const valeur = Number(octets) || 0;
-  if (valeur < 1024) return valeur + ' o';
-  if (valeur < 1024 * 1024) return (valeur / 1024).toFixed(1) + ' Ko';
-  if (valeur < 1024 * 1024 * 1024) return (valeur / 1024 / 1024).toFixed(1) + ' Mo';
-  return (valeur / 1024 / 1024 / 1024).toFixed(2) + ' Go';
+  if (valeur < 1024) return DetenirI18n.formatNumber(valeur) + ' B';
+  if (valeur < 1024 * 1024) return DetenirI18n.formatNumber(valeur / 1024, { maximumFractionDigits: 1 }) + ' KB';
+  if (valeur < 1024 * 1024 * 1024) return DetenirI18n.formatNumber(valeur / 1024 / 1024, { maximumFractionDigits: 1 }) + ' MB';
+  return DetenirI18n.formatNumber(valeur / 1024 / 1024 / 1024, { maximumFractionDigits: 2 }) + ' GB';
 }
 
 function renderOrphans() {
@@ -846,25 +873,25 @@ function presentationStatutOutilTiers(tool = {}) {
   const code = tool.status_code || (tool.available ? 'pret' : tool.path_configured ? 'absent' : 'non_configure');
   const runtime = tool.runtime_name || '';
   const etats = {
-    non_configure: { label: 'Non configuré', tone: 'unknown' },
-    absent: { label: 'Chemin configuré · fichier absent', tone: 'warning' },
-    chemin_invalide: { label: 'Chemin invalide', tone: 'error' },
+    non_configure: { label: DetenirI18n.t('third_party.not_configured'), tone: 'unknown' },
+    absent: { label: DetenirI18n.t('third_party.file_missing'), tone: 'warning' },
+    chemin_invalide: { label: DetenirI18n.t('third_party.invalid_path'), tone: 'error' },
     runtime_manquant: {
       label: runtime === 'Wine'
-        ? 'Fichier trouvé · exécutable Windows · Wine requis'
-        : `Fichier trouvé · ${runtime || 'runtime'} requis`,
+        ? DetenirI18n.t('third_party.windows_wine')
+        : DetenirI18n.t('third_party.runtime_required', { runtime: runtime || 'runtime' }),
       tone: 'warning',
     },
-    incompatible: { label: 'Fichier trouvé · runtime incompatible', tone: 'warning' },
+    incompatible: { label: DetenirI18n.t('third_party.runtime_incompatible'), tone: 'warning' },
     pret: {
       label: tool.runtime_state === 'disponible' && runtime
-        ? `Compatible / prêt · ${runtime} disponible`
-        : 'Compatible / prêt',
+        ? DetenirI18n.t('third_party.ready_runtime', { runtime })
+        : DetenirI18n.t('third_party.ready'),
       tone: 'sain',
     },
   };
-  const etat = etats[code] || { label: tool.status || 'État inconnu', tone: 'unknown' };
-  const version = tool.version || (tool.version_state === 'non_interrogee' ? 'Version non vérifiée' : 'Version indisponible');
+  const etat = etats[code] || { label: tool.status || DetenirI18n.t('common.unknown'), tone: 'unknown' };
+  const version = tool.version || (tool.version_state === 'non_interrogee' ? DetenirI18n.t('third_party.version_unverified') : DetenirI18n.t('third_party.version_unavailable'));
   return { ...etat, version };
 }
 
@@ -879,9 +906,9 @@ function renderSettings() {
       <input type="radio" name="drm" value="${value}" ${p.comportement_drm === value ? 'checked' : ''}/>
       <span><strong>${label}</strong><br><small>${help}</small></span>
     </label>`).join('');
-  const criteres = CRITERES_VALIDATION.map(([key, label]) => `
+  const criteres = CRITERES_VALIDATION.map(([key, label, labelKey]) => `
     <label class="switch-row">
-      <span>${label}</span>
+      <span>${esc(DetenirI18n.t(labelKey) || label)}</span>
       <input type="checkbox" data-validation="${key}" ${p.validation[key] ? 'checked' : ''}/>
     </label>`).join('');
   const cacheLabel = state.cacheSize?.loading
@@ -895,6 +922,15 @@ function renderSettings() {
       <button type="button" class="back" data-back="home">← Retour</button>
       <h2 class="screen-title">Paramètres</h2>
       <div class="screen-sub">Ces préférences sont enregistrées localement sur cet ordinateur.</div>
+
+      <section class="settings-group" aria-labelledby="language-settings-title">
+        <label class="settings-label" id="language-settings-title" for="f-language">Langue / Language</label>
+        <div class="settings-help">La langue de l’interface change immédiatement et reste enregistrée sur cet ordinateur.</div>
+        <select id="f-language">
+          <option value="fr" ${(p.langue || DetenirI18n.getLocale()) === 'fr' ? 'selected' : ''}>Français</option>
+          <option value="en" ${(p.langue || DetenirI18n.getLocale()) === 'en' ? 'selected' : ''}>English</option>
+        </select>
+      </section>
 
       <section class="settings-group">
         <div class="settings-label">Thème</div>
@@ -968,7 +1004,7 @@ function renderSettings() {
         <button type="button" class="secondary-btn" id="btn-clear-cache">Vider le cache</button>
         ${state.cacheMaintenance ? `<div class="cache-maintenance-result ${state.cacheMaintenance.succes ? 'success' : 'error'}" role="status" aria-live="polite">${state.cacheMaintenance.succes
           ? `${Number(state.cacheMaintenance.files_removed) || 0} fichier(s) supprimé(s) · ${formatBytes(state.cacheMaintenance.bytes_freed)}`
-          : `Nettoyage refusé : ${esc((state.cacheMaintenance.errors || []).join(' · ') || 'erreur inconnue')}`}</div>` : ''}
+          : esc(DetenirI18n.t('maintenance.cleanup_refused', { error: (state.cacheMaintenance.errors || []).join(' · ') || DetenirI18n.t('common.unknown_error') }))}</div>` : ''}
       </section>
 
       <section class="settings-group">
@@ -992,7 +1028,8 @@ function renderAbout() {
   return `<div class="screen about-screen">
     <button type="button" class="back" data-back="parametres">← Paramètres</button>
     <div class="page-kicker">Application locale de préservation</div>
-    <h2 class="screen-title">${esc(info.nom || 'Détenir')} ${esc(info.version || '1.0.0-rc.1')}</h2>
+    <h2 class="screen-title">${esc(DetenirI18n.t('about.title'))}</h2>
+    <div class="screen-sub">${esc(info.nom || 'Détenir')} ${esc(info.version || '1.0.0-rc.1')}</div>
     <div class="about-facts">
       ${UI.keyValue('Version', esc(info.version || '1.0.0-rc.1'))}
       ${UI.keyValue('Statut', esc(info.statut || 'Release Candidate'))}
@@ -1012,7 +1049,7 @@ function renderLoading() {
   const loading = state.loading || { titre: 'Préparation…', actuel: 0, total: 1, logs: [] };
   const progress = Math.min(100, Math.round((loading.actuel / Math.max(1, loading.total)) * 100));
   const logs = loading.logs.length
-    ? loading.logs.map(log => `<div class="live-log-line ${log.erreur ? 'error' : ''}">${esc(log.texte)}</div>`).join('')
+    ? loading.logs.map(log => `<div class="live-log-line ${log.erreur ? 'error' : ''}">${esc(DetenirI18n.translateText(log.texte))}</div>`).join('')
     : '<div class="live-log-line">Initialisation…</div>';
   return `
     <div class="loading-screen">
@@ -1033,8 +1070,8 @@ function renderValidate() {
   const criteresActifs = checks.filter(check => !check.desactive);
   const echecs = criteresActifs.filter(check => !check.ok);
   const resume = r.succes
-    ? `${criteresActifs.length} critère${criteresActifs.length > 1 ? 's' : ''} actif${criteresActifs.length > 1 ? 's' : ''} validé${criteresActifs.length > 1 ? 's' : ''}. L’exemplaire peut être ajouté à la collection.`
-    : `${echecs.length} critère${echecs.length > 1 ? 's' : ''} nécessite${echecs.length > 1 ? 'nt' : ''} une correction avant la construction.`;
+    ? DetenirI18n.t(criteresActifs.length === 1 ? 'validation.summary_success.one' : 'validation.summary_success.many', { count: criteresActifs.length })
+    : DetenirI18n.t(echecs.length === 1 ? 'validation.summary_failure.one' : 'validation.summary_failure.many', { count: echecs.length });
   return `
     <div class="screen">
       <h2 class="screen-title">Résultat de Validation</h2>
@@ -1109,22 +1146,22 @@ function renderDetail() {
     const empreinte = donneesLocales.empreinte_sha256;
     return `
       <article class="detail-source-record">
-        <div class="k">Provenance ${esc(libelleProvenanceSource(source))} · ${esc(source.identifiant || 'identifiant inconnu')}</div>
-        <div class="v">${esc(source.methode || 'détection documentée')} — confiance ${esc(libelleConfianceSource(source))}</div>
-        ${meta.titre ? `<div class="v" style="margin-top:6px;">Titre : ${esc(meta.titre)}</div>` : ''}
-        ${meta.version !== undefined ? `<div class="v">Version : ${esc(meta.version)}</div>` : ''}
-        ${langues ? `<div class="v">Langue(s) : ${esc(langues)}</div>` : ''}
-        ${source.preuve ? `<div class="screen-sub">Preuve : ${esc(source.preuve)}</div>` : ''}
+        <div class="k">${esc(DetenirI18n.t('detail.source_identity', { provenance: libelleProvenanceSource(source), identifier: source.identifiant || DetenirI18n.t('common.unknown') }))}</div>
+        <div class="v"><span class="ui-label">${esc(DetenirI18n.t('detail.source_method', { method: source.methode || DetenirI18n.t('common.documented_detection'), confidence: libelleConfianceSource(source) }))}</span></div>
+        ${meta.titre ? `<div class="v"><span class="ui-label">${esc(DetenirI18n.t('metadata.title'))} :</span> <span class="value" data-i18n-ignore>${esc(meta.titre)}</span></div>` : ''}
+        ${meta.version !== undefined ? `<div class="v"><span class="ui-label">${esc(DetenirI18n.t('common.version'))} :</span> <span class="value" data-i18n-ignore>${esc(meta.version)}</span></div>` : ''}
+        ${langues ? `<div class="v"><span class="ui-label">${esc(DetenirI18n.t('metadata.languages_label'))} :</span> <span class="value" data-i18n-ignore>${esc(langues)}</span></div>` : ''}
+        ${source.preuve ? `<div class="screen-sub">${esc(DetenirI18n.t('detail.source_evidence', { evidence: source.preuve }))}</div>` : ''}
         ${empreinte ? `<div class="screen-sub" title="${esc(empreinte)}">SHA-256 : ${esc(empreinte.slice(0, 16))}…</div>` : ''}
       </article>`;
   }).join('');
   const composantsParType = COMP_GROUPS.map(groupe => {
     const composants = comps.filter(composant => composant.type === groupe.key);
     if (!composants.length) return '';
-    return `<div class="pp-block"><div class="k">${esc(groupe.label)} · ${composants.length}</div><ul class="detail-components">${composants.map(composant => {
+    return `<div class="pp-block"><div class="k">${esc(DetenirI18n.t(groupe.labelKey))} · ${composants.length}</div><ul class="detail-components">${composants.map(composant => {
       const provenance = composant.provenance;
       const elementId = provenance && typeof provenance === 'object' ? provenance.source_id : '';
-      return `<li>${esc(composant.nom)}${elementId ? ` <small>— élément ${esc(elementId)}</small>` : ''}</li>`;
+      return `<li><span data-i18n-ignore>${esc(composant.nom)}</span>${elementId ? ` <small>${esc(DetenirI18n.t('detail.component_source', { source: elementId }))}</small>` : ''}</li>`;
     }).join('')}</ul></div>`;
   }).join('') || '—';
 
@@ -1140,7 +1177,7 @@ function renderDetail() {
           <div class="pp-meta">${[displayCreator, displayDate].filter(Boolean).map(esc).join(' · ') || 'Métadonnées non renseignées'}</div>
           <div class="detail-badges">
             ${UI.badge(statusLabel(it.statut), esc(it.statut))}
-            <span class="state-badge ${esc(audit ? audit.statut : 'unknown')}">${esc(audit ? `Santé : ${audit.statut}` : 'Santé : non auditée')}</span>
+            <span class="state-badge ${esc(audit ? audit.statut : 'unknown')}">${esc(DetenirI18n.t('common.health'))} : ${esc(auditStatusLabel(audit?.statut))}</span>
           </div>
           <div class="detail-hero-actions" aria-label="Actions de l’exemplaire">
             <div class="detail-main-actions">
@@ -1186,15 +1223,15 @@ function renderDetail() {
           </article>` : ''}
           <article class="detail-information-card detail-preservation-card">
             <h4>Conservation</h4>
-            <div class="detail-inline-fact"><span>Santé</span><strong>${esc(audit ? `${audit.statut} — ${audit.resume}` : 'Non auditée')}</strong></div>
-            <div class="detail-inline-fact"><span>Historique disponible</span><strong>${versions.nombre || 0} point${versions.nombre === 1 ? '' : 's'} de restauration</strong></div>
+            <div class="detail-inline-fact"><span>Santé</span><strong>${esc(audit ? `${auditStatusLabel(audit.statut)} — ${DetenirI18n.translateText(audit.resume)}` : DetenirI18n.t('status.not_audited_feminine'))}</strong></div>
+            <div class="detail-inline-fact"><span>Historique disponible</span><strong>${esc(DetenirI18n.t(versions.nombre === 1 ? 'detail.history_points.one' : 'detail.history_points.many', { count: versions.nombre || 0 }))}</strong></div>
             <div class="detail-inline-fact"><span>Note de support prévue</span><strong>${esc(it.support_materialisation || '—')}</strong></div>
             <p class="screen-sub">Information uniquement — ne modifie pas la matérialisation.</p>
           </article>
         </div>
         ${metadataProvenance ? `<details class="detail-section metadata-provenance-list"><summary>Provenance des métadonnées</summary><div>${metadataProvenance}</div></details>` : ''}
         ${sourcesDetail ? `<details class="detail-section detail-source-list"><summary>Informations de provenance conservées</summary><div>${sourcesDetail}</div></details>` : ''}
-        <details class="detail-section detail-composition"><summary>Composition · ${comps.length} fichier${comps.length > 1 ? 's' : ''}</summary><div>${composantsParType}</div></details>
+        <details class="detail-section detail-composition"><summary>${esc(DetenirI18n.t(comps.length === 1 ? 'detail.composition_count.one' : 'detail.composition_count.many', { count: comps.length }))}</summary><div>${composantsParType}</div></details>
         <article class="detail-information-card detail-journal"><h4>Journal</h4><p>${esc(it.journal_texte || '—')}</p></article>
       </section>
       <button type="button" class="danger-btn detail-delete" id="btn-delete">Supprimer cet exemplaire</button>
@@ -1249,6 +1286,7 @@ function render() {
   app.innerHTML = CONSOLE_EXTERNE
     ? contenu
     : `${DetenirNavigation.render({ current: state.view })}<main class="app-content" id="main-content">${contenu}</main>${overlayMetadata}`;
+  DetenirI18n.translateTree(app);
   DetenirVisuals.applyContextualAccents(app);
   attachEvents();
 }
@@ -1407,10 +1445,14 @@ function attachEvents() {
 
   document.querySelectorAll('[data-help-document]').forEach(button => {
     button.onclick = async () => {
-      const document = button.getAttribute('data-help-document');
+      const requestedDocument = button.getAttribute('data-help-document');
+      const document = requestedDocument === 'COMPRENDRE_MON_EXEMPLAIRE.md' && DetenirI18n.getLocale() === 'en'
+        ? 'UNDERSTANDING_YOUR_EXEMPLAR.md'
+        : requestedDocument;
       const retourAide = state.view === 'about' ? 'about' : 'home';
       const titres = {
         'COMPRENDRE_MON_EXEMPLAIRE.md': 'Comprendre mon Exemplaire',
+        'UNDERSTANDING_YOUR_EXEMPLAR.md': 'Understanding your Exemplar',
         'INSTALLATION.md': 'Documentation d’installation',
         'DEVELOPPEMENT.md': 'Documentation développeur',
       };
@@ -1493,13 +1535,13 @@ function attachEvents() {
     document.querySelectorAll('[data-restore-direct]').forEach(button => {
       button.onclick = async () => {
         const [itemId, versionId] = button.getAttribute('data-restore-direct').split('|');
-        if (!confirm('Restaurer cet état de l’exemplaire ?')) return;
+        if (!confirm(DetenirI18n.t('confirm.restore'))) return;
         commencerChargement('Restauration de la version', 'restaurations'); await prochainRendu();
         try {
           const resultat = await suivreOperation(await api.demarrer_restauration_version(itemId, versionId));
           if (!resultat || !resultat.succes) throw new Error(resultat?.erreur || 'restauration impossible');
           state.audits[itemId] = resultat.rapport; toast('Version restaurée'); go('restaurations');
-        } catch (error) { echouerChargement('Échec de la restauration : ' + error); }
+        } catch (error) { echouerChargement(DetenirI18n.t('error.restoration', { error })); }
       };
     });
     document.querySelectorAll('[data-empty-history-detail]').forEach(button => {
@@ -1533,7 +1575,7 @@ function attachEvents() {
         toast('Copie vérifiée créée');
         go('materialiser');
       } catch (error) {
-        echouerChargement('Échec de la copie : ' + error);
+        echouerChargement(DetenirI18n.t('error.copy', { error }));
       }
     };
   }
@@ -1543,7 +1585,7 @@ function attachEvents() {
     if (audit) audit.onclick = () => go('health');
     const lancer = (id, methode, message) => {
       const button = document.getElementById(id); if (!button) return;
-      button.onclick = async () => { button.disabled = true; try { const r = await api[methode](); if (!r || !r.succes) throw new Error(r?.erreur || 'opération impossible'); toast(message); } catch (e) { toast('Opération impossible : ' + e, 'error'); } finally { button.disabled = false; } };
+      button.onclick = async () => { button.disabled = true; try { const r = await api[methode](); if (!r || !r.succes) throw new Error(r?.erreur || 'opération impossible'); toast(message); } catch (e) { toast(DetenirI18n.t('error.operation', { error: e }), 'error'); } finally { button.disabled = false; } };
     };
     lancer('btn-maintenance-export', 'exporter_collection', 'Export créé dans la racine utilisateur');
     lancer('btn-maintenance-backup', 'sauvegarder_donnees_locales', 'Sauvegarde créée dans la racine utilisateur');
@@ -1634,6 +1676,19 @@ function attachEvents() {
 
   // Écran Paramètres
   if (state.view === 'parametres') {
+    const language = document.getElementById('f-language');
+    if (language) language.onchange = async () => {
+      state.parametres.langue = language.value;
+      DetenirI18n.setLocale(language.value);
+      render();
+      try {
+        const saved = await api.sauvegarder_parametres(state.parametres);
+        if (!saved || saved.erreur) throw new Error(saved?.erreur || 'échec inconnu');
+        state.parametres = fusionnerParametres(saved);
+      } catch (error) {
+        toast(DetenirI18n.t('settings.save_failed') + ' : ' + error, 'error');
+      }
+    };
     document.querySelectorAll('[data-third-party-reject]').forEach(button => {
       button.onclick = async () => {
         const result = await api.rejeter_staging_outil_tiers(button.getAttribute('data-third-party-reject'));
@@ -1654,7 +1709,7 @@ function attachEvents() {
     const arrr = document.getElementById('f-arrr-enabled');
     if (arrr) arrr.onchange = () => {
       if (arrr.checked && !state.parametres.third_party.warning_acknowledged) {
-        const confirme = confirm("Cette section active l’intégration d’outils tiers avancés. Ces outils ne sont ni développés ni maintenus par Détenir. Ils conservent leur propre fonctionnement et leurs licences. Détenir peut les détecter et journaliser leur exécution en staging, mais n'altère pas leur fonctionnement. Aucune opération ne sera lancée automatiquement.");
+        const confirme = confirm(DetenirI18n.t('confirm.arrr'));
         if (!confirme) { arrr.checked = false; return; }
         state.parametres.third_party.warning_acknowledged = true;
       }
@@ -1706,7 +1761,7 @@ function attachEvents() {
       state.parametres.mode_versions = selectedVersionMode ? selectedVersionMode.value : 'deduplique';
       state.parametres.support_materialisation = document.getElementById('f-materialisation').value.trim();
       btnSaveSettings.disabled = true;
-      btnSaveSettings.textContent = 'Enregistrement…';
+      btnSaveSettings.textContent = DetenirI18n.t('progress.saving');
       await prochainRendu();
       try {
         const saved = await api.sauvegarder_parametres(state.parametres);
@@ -1722,7 +1777,7 @@ function attachEvents() {
       } catch (error) {
         console.error('Erreur paramètres :', error);
         btnSaveSettings.disabled = false;
-        btnSaveSettings.textContent = 'Enregistrer les paramètres';
+        btnSaveSettings.textContent = DetenirI18n.t('settings.save');
         toast('Impossible d’enregistrer les paramètres', 'error');
       }
     };
@@ -1733,7 +1788,7 @@ function attachEvents() {
       bouton.onclick = async () => {
         const libelle = bouton.textContent;
         bouton.disabled = true;
-        bouton.textContent = 'Préparation…';
+        bouton.textContent = DetenirI18n.t('progress.preparing');
         try {
           const resultat = await api[methode]();
           if (!resultat || !resultat.succes) {
@@ -1742,7 +1797,7 @@ function attachEvents() {
           toast(succes);
         } catch (error) {
           console.error('Erreur de sauvegarde locale :', error);
-          toast('Opération impossible : ' + error, 'error');
+          toast(DetenirI18n.t('error.operation', { error }), 'error');
         } finally {
           bouton.disabled = false;
           bouton.textContent = libelle;
@@ -1753,10 +1808,10 @@ function attachEvents() {
     lancerExportLocal('btn-backup-data', 'sauvegarder_donnees_locales', 'Sauvegarde créée dans la racine utilisateur');
     const btnClearCache = document.getElementById('btn-clear-cache');
     if (btnClearCache) btnClearCache.onclick = async () => {
-      const confirme = confirm('Les images et données temporaires pourront être téléchargées ou reconstruites à nouveau. Aucun Exemplaire, version ou document personnel ne sera supprimé.\n\nVider le cache maintenant ?');
+      const confirme = confirm(DetenirI18n.t('confirm.clear_cache'));
       if (!confirme) return;
       btnClearCache.disabled = true;
-      btnClearCache.textContent = 'Nettoyage…';
+      btnClearCache.textContent = DetenirI18n.t('progress.cleaning');
       try {
         const resultat = await api.vider_cache();
         state.cacheMaintenance = resultat;
@@ -1821,7 +1876,7 @@ function attachEvents() {
         toast('Audit terminé');
         go('health');
       } catch (error) {
-        echouerChargement('Échec de l’audit : ' + error);
+        echouerChargement(DetenirI18n.t('error.audit', { error }));
       }
     };
     const btnAuditAll = document.getElementById('btn-audit-all');
@@ -1846,7 +1901,7 @@ function attachEvents() {
           toast('Point de restauration créé');
           go('health');
         } catch (error) {
-          echouerChargement('Échec de la création de version : ' + error);
+          echouerChargement(DetenirI18n.t('error.restore_point', { error }));
         }
       };
     });
@@ -1869,7 +1924,7 @@ function attachEvents() {
           toast('Modifications approuvées');
           go('health');
         } catch (error) {
-          echouerChargement('Échec de l’approbation : ' + error);
+          echouerChargement(DetenirI18n.t('error.approval', { error }));
         }
       };
     });
@@ -1893,7 +1948,7 @@ function attachEvents() {
           toast('Version restaurée');
           go('health');
         } catch (error) {
-          echouerChargement('Échec de la restauration : ' + error);
+          echouerChargement(DetenirI18n.t('error.restoration', { error }));
         }
       };
     });
@@ -1920,20 +1975,20 @@ function attachEvents() {
       button.onclick = async () => {
         const itemId = button.getAttribute('data-restore-orphan');
         button.disabled = true;
-        button.textContent = 'Sélection du dossier…';
+        button.textContent = DetenirI18n.t('progress.selecting_folder');
         await prochainRendu();
         try {
           const chemin = await api.pick_folder();
           if (!chemin) {
             button.disabled = false;
-            button.textContent = 'Choisir le dossier restauré…';
+            button.textContent = DetenirI18n.t('orphans.choose');
             toast('Restauration annulée');
             return;
           }
           const restaure = await api.restaurer_orphelin(itemId, chemin);
           if (!restaure?.succes) {
             button.disabled = false;
-            button.textContent = 'Choisir le dossier restauré…';
+            button.textContent = DetenirI18n.t('orphans.choose');
             toast(restaure?.erreur || 'Ce dossier ne peut pas être associé à l’exemplaire', 'error');
             return;
           }
@@ -1942,7 +1997,7 @@ function attachEvents() {
         } catch (error) {
           console.error('Erreur de restauration :', error);
           button.disabled = false;
-          button.textContent = 'Choisir le dossier restauré…';
+          button.textContent = DetenirI18n.t('orphans.choose');
           toast('Erreur pendant la restauration', 'error');
         }
       };
@@ -1951,14 +2006,14 @@ function attachEvents() {
     document.querySelectorAll('[data-delete-orphan]').forEach(button => {
       button.onclick = async () => {
         const itemId = button.getAttribute('data-delete-orphan');
-        if (!confirm('Supprimer uniquement l’historique de cet exemplaire introuvable ?')) return;
+        if (!confirm(DetenirI18n.t('confirm.delete_orphan'))) return;
         button.disabled = true;
-        button.textContent = 'Suppression…';
+        button.textContent = DetenirI18n.t('progress.deleting');
         await prochainRendu();
         try {
           if (!await api.supprimer_historique_orphelin(itemId)) {
             button.disabled = false;
-            button.textContent = 'Supprimer cet historique';
+            button.textContent = DetenirI18n.t('orphans.delete_history');
             toast('Impossible de supprimer cet historique', 'error');
             return;
           }
@@ -1967,7 +2022,7 @@ function attachEvents() {
         } catch (error) {
           console.error('Erreur de suppression :', error);
           button.disabled = false;
-          button.textContent = 'Supprimer cet historique';
+          button.textContent = DetenirI18n.t('orphans.delete_history');
           toast('Erreur pendant la suppression', 'error');
         }
       };
@@ -2089,7 +2144,7 @@ function attachEvents() {
         if (!resultat || !resultat.succes) throw new Error(resultat?.erreur || 'audit impossible');
         (resultat.rapports || []).forEach(rapport => { state.audits[rapport.exemplaire_id] = rapport; });
         go('detail');
-      } catch (error) { echouerChargement('Échec de l’audit : ' + error); }
+      } catch (error) { echouerChargement(DetenirI18n.t('error.audit', { error })); }
     };
   });
   document.querySelectorAll('[data-detail-version]').forEach(button => {
@@ -2101,7 +2156,7 @@ function attachEvents() {
         const resultat = await suivreOperation(await api.demarrer_creation_version(itemId, mode, 'Point de restauration manuel'));
         if (!resultat || !resultat.succes) throw new Error(resultat?.erreur || 'création impossible');
         state.versions = await api.get_resume_versions(); toast('Point de restauration créé'); go('detail');
-      } catch (error) { echouerChargement('Échec de la création de version : ' + error); }
+      } catch (error) { echouerChargement(DetenirI18n.t('error.restore_point', { error })); }
     };
   });
   const detailApprove = document.querySelector('[data-detail-approve]');
@@ -2110,9 +2165,9 @@ function attachEvents() {
   const btnDelete = document.getElementById('btn-delete');
   if (btnDelete) {
     btnDelete.onclick = async () => {
-      if (confirm('Retirer cet Exemplaire de Détenir ? Son dossier géré, ses versions et son historique d’audits seront nettoyés. Les caches partagés peuvent être conservés.')) {
+      if (confirm(DetenirI18n.t('confirm.delete_exemplar'))) {
         btnDelete.disabled = true;
-        btnDelete.textContent = 'Suppression…';
+        btnDelete.textContent = DetenirI18n.t('progress.deleting');
         await prochainRendu();
         try {
           const resultat = await suivreOperation(await api.demarrer_suppression_exemplaire(state.selectedExemplar.id));
@@ -2126,7 +2181,7 @@ function attachEvents() {
         } catch (error) {
           console.error('Erreur de suppression :', error);
           btnDelete.disabled = false;
-          btnDelete.textContent = 'Supprimer cet exemplaire';
+          btnDelete.textContent = DetenirI18n.t('detail.delete');
           toast('Erreur pendant la suppression', 'error');
         }
       }

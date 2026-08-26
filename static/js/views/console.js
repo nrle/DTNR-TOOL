@@ -13,6 +13,21 @@
     })[caractere]);
   }
 
+  function traduire(key, fallback, variables = {}) {
+    const value = global.DetenirI18n?.t(key, variables);
+    if (value && value !== key) return value;
+    return String(fallback).replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) => (
+      Object.prototype.hasOwnProperty.call(variables, name) ? String(variables[name]) : match
+    ));
+  }
+
+  function traduireMessage(message) {
+    const source = String(message ?? '');
+    const audit = source.match(/^Audit de (.+)…$/);
+    if (audit) return traduire('console.audit_named', `Audit de ${audit[1]}…`, { title: audit[1] });
+    return global.DetenirI18n?.translateText(source) || source;
+  }
+
   function createState(options = {}) {
     return {
       entries: [], lastId: 0, level: 'ALL', category: 'ALL', query: '',
@@ -22,14 +37,14 @@
   }
 
   function filterEntries(entries, state) {
-    const recherche = String(state.query || '').trim().toLocaleLowerCase('fr');
+    const recherche = String(state.query || '').trim().toLocaleLowerCase(global.DetenirI18n?.getLocale?.() || 'fr');
     return (entries || []).filter(entree => {
       if (!state.technical && entree.level === 'DEBUG') return false;
       if (state.level === 'INFO' && !['INFO', 'SUCCESS'].includes(entree.level)) return false;
       if (!['ALL', 'INFO'].includes(state.level) && entree.level !== state.level) return false;
       if (state.category !== 'ALL' && entree.category !== state.category) return false;
       if (!recherche) return true;
-      const texte = `${entree.message || ''} ${entree.category || ''} ${JSON.stringify(entree.details || '')}`.toLocaleLowerCase('fr');
+      const texte = `${entree.message || ''} ${entree.category || ''} ${JSON.stringify(entree.details || '')}`.toLocaleLowerCase(global.DetenirI18n?.getLocale?.() || 'fr');
       return texte.includes(recherche);
     });
   }
@@ -42,8 +57,11 @@
   function render(state) {
     const entrees = filterEntries(state.entries, state);
     const boutons = [
-      ['ALL', 'Tous'], ['INFO', 'Info'], ['WARNING', 'Avertissements'], ['ERROR', 'Erreurs'],
-    ].map(([niveau, libelle]) => `<button type="button" class="console-filter ${state.level === niveau ? 'active' : ''}" data-console-level="${niveau}">${libelle}</button>`).join('');
+      ['ALL', traduire('console.all', 'Tous')],
+      ['INFO', 'Info'],
+      ['WARNING', traduire('console.warnings', 'Avertissements')],
+      ['ERROR', traduire('console.errors', 'Erreurs')],
+    ].map(([niveau, libelle]) => `<button type="button" class="console-filter ${state.level === niveau ? 'active' : ''}" data-console-level="${niveau}">${echapper(libelle)}</button>`).join('');
     const options = CATEGORIES.map(categorie => `<option value="${categorie}" ${state.category === categorie ? 'selected' : ''}>${categorie}</option>`).join('');
     const lignes = entrees.map(entree => {
       const niveauClasse = ['debug', 'info', 'warning', 'error', 'success'].includes(String(entree.level).toLowerCase())
@@ -51,33 +69,33 @@
         : 'info';
       return `<div class="console-entry console-${niveauClasse}" data-console-entry="${Number(entree.id) || 0}">
       <div class="console-entry-meta"><time>${heure(entree.timestamp)}</time><span class="console-level">${echapper(entree.level)}</span><span class="console-category">${echapper(entree.category)}</span></div>
-      <div class="console-message">${echapper(entree.message)}</div>
-      ${state.technical && entree.details ? `<details class="console-details"><summary>Détails techniques</summary><pre>${echapper(JSON.stringify(entree.details, null, 2))}</pre></details>` : ''}
+      <div class="console-message">${echapper(traduireMessage(entree.message))}</div>
+      ${state.technical && entree.details ? `<details class="console-details"><summary>${echapper(traduire('console.technical_details', 'Détails techniques'))}</summary><pre data-i18n-ignore>${echapper(JSON.stringify(entree.details, null, 2))}</pre></details>` : ''}
     </div>`;
     }).join('');
 
     return `<div class="screen console-screen">
-      ${state.external ? '' : '<button type="button" class="back" data-back="parametres">← Paramètres</button>'}
-      <h2 class="screen-title">Console</h2>
+      ${state.external ? '' : `<button type="button" class="back" data-back="parametres">← ${echapper(traduire('nav.settings', 'Paramètres'))}</button>`}
+      <h2 class="screen-title">${echapper(traduire('route.console', 'Console'))}</h2>
       <div class="screen-sub">${state.external
-        ? 'Fenêtre de surveillance indépendante — elle partage l’activité de Détenir en direct.'
-        : 'Activité technique de cette session — ce visualiseur n’est pas un terminal système.'}</div>
-      <div class="console-toolbar" role="toolbar" aria-label="Filtres de la Console">${boutons}</div>
+        ? echapper(traduire('console.external_subtitle', 'Fenêtre de surveillance indépendante — elle partage l’activité de Détenir en direct.'))
+        : echapper(traduire('console.subtitle', 'Activité technique de cette session — ce visualiseur n’est pas un terminal système.'))}</div>
+      <div class="console-toolbar" role="toolbar" aria-label="${echapper(traduire('console.filters', 'Filtres de la Console'))}">${boutons}</div>
       <div class="console-controls">
-        <input id="console-search" type="search" value="${echapper(state.query)}" placeholder="Rechercher dans l’activité…" aria-label="Rechercher dans la Console">
-        <select id="console-category" aria-label="Filtrer par catégorie"><option value="ALL">Toutes les catégories</option>${options}</select>
+        <input id="console-search" type="search" value="${echapper(state.query)}" placeholder="${echapper(traduire('console.search', 'Rechercher dans l’activité…'))}" aria-label="${echapper(traduire('console.search_aria', 'Rechercher dans la Console'))}">
+        <select id="console-category" aria-label="${echapper(traduire('console.category', 'Filtrer par catégorie'))}"><option value="ALL">${echapper(traduire('console.all_categories', 'Toutes les catégories'))}</option>${options}</select>
       </div>
       <div class="console-options">
-        <label><input type="checkbox" id="console-autoscroll" ${state.autoscroll ? 'checked' : ''}> Défilement automatique</label>
-        <label><input type="checkbox" id="console-technical" ${state.technical ? 'checked' : ''}> Afficher les détails techniques</label>
+        <label><input type="checkbox" id="console-autoscroll" ${state.autoscroll ? 'checked' : ''}> ${echapper(traduire('console.autoscroll', 'Défilement automatique'))}</label>
+        <label><input type="checkbox" id="console-technical" ${state.technical ? 'checked' : ''}> ${echapper(traduire('console.technical', 'Afficher les détails techniques'))}</label>
       </div>
-      <div class="console-terminal" id="console-terminal" role="log" aria-live="polite" aria-label="Activité de Détenir">
-        ${lignes || '<div class="console-empty">Aucune activité ne correspond aux filtres.</div>'}
+      <div class="console-terminal" id="console-terminal" role="log" aria-live="polite" aria-label="${echapper(traduire('console.activity', 'Activité de Détenir'))}">
+        ${lignes || `<div class="console-empty">${echapper(traduire('console.empty', 'Aucune activité ne correspond aux filtres.'))}</div>`}
       </div>
       <div class="console-actions">
-        ${state.external ? '' : '<button type="button" class="secondary-btn" id="btn-console-external">Ouvrir dans une fenêtre séparée</button>'}
-        <button type="button" class="secondary-btn" id="btn-console-clear">Vider</button>
-        <button type="button" class="secondary-btn" id="btn-console-copy">Copier</button>
+        ${state.external ? '' : `<button type="button" class="secondary-btn" id="btn-console-external">${echapper(traduire('console.external', 'Ouvrir dans une fenêtre séparée'))}</button>`}
+        <button type="button" class="secondary-btn" id="btn-console-clear">${echapper(traduire('common.clear', 'Vider'))}</button>
+        <button type="button" class="secondary-btn" id="btn-console-copy">${echapper(traduire('common.copy', 'Copier'))}</button>
       </div>
     </div>`;
   }
@@ -250,6 +268,6 @@
   }
 
   global.DetenirConsoleView = Object.freeze({
-    CATEGORIES, createState, filterEntries, render, isNearBottom, createController,
+    CATEGORIES, createState, filterEntries, traduireMessage, render, isNearBottom, createController,
   });
 })(window);

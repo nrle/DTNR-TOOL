@@ -94,6 +94,11 @@ class ExemplarStructureCompatibilityTests(unittest.TestCase):
                 {"Jeu", "Documentation", "Médias", "Bonus", "Mods"},
             )
             self.assertTrue(os.path.isfile(os.path.join(dossier, "LIRE-MOI.md")))
+            with open(os.path.join(dossier, "LIRE-MOI.md"), encoding="utf-8") as stream:
+                accueil = stream.read()
+            self.assertIn("## Français", accueil)
+            self.assertIn("## English", accueil)
+            self.assertIn("stable\nphysical names", accueil)
             with open(os.path.join(dossier, "bag-info.txt"), encoding="utf-8") as stream:
                 self.assertIn("Detenir-Structure-Version: 2", stream.read())
             self.assertTrue(bagit.Bag(dossier).is_valid())

@@ -1,319 +1,124 @@
-# Détenir — 1.0.0-rc.1
+# Détenir - 1.0.0-rc.1
 
-Détenir est une application locale de préservation de jeux. Son objet central
-est l’**Exemplaire Personnel Durable** : un dossier BagIt autonome, documenté,
-contrôlable et restaurable, sans compte ni service cloud.
+Detenir is a local game-preservation application. Its central object is the **Durable Personal Exemplar**: a self-contained, documented, verifiable and restorable BagIt folder, with no account or cloud service.
 
-> Statut : Release Candidate `1.0.0-rc.1`. Les fonctions V1 sont gelées ; les
-> builds réels macOS/Windows et leur validation restent à effectuer. Linux
-> demeure expérimental et se lance depuis les sources.
+> Status: Release Candidate `1.0.0-rc.1`. V1 features are frozen; real macOS and Windows builds and their validation are still pending. Linux remains experimental and runs from source.
 
-## Commencer rapidement
+## Quick start
 
-- [Installation macOS, Windows et Linux](docs/INSTALLATION.md)
-- [Comprendre mon Exemplaire](docs/COMPRENDRE_MON_EXEMPLAIRE.md)
-- [Checklist manuelle Release Candidate](docs/VALIDATION_RC.md)
-- [Construire et valider les candidats RC](docs/BUILD_RC.md)
-- [Documentation développeur](docs/DEVELOPPEMENT.md)
+- [macOS, Windows and Linux installation](docs/INSTALLATION.md)
+- [Understanding my Exemplar](docs/UNDERSTANDING_YOUR_EXEMPLAR.md)
+- [Release Candidate manual checklist](docs/VALIDATION_RC.md)
+- [Building and validating RC candidates](docs/BUILD_RC.md)
+- [Developer documentation](docs/DEVELOPPEMENT.md)
 - [Changelog](CHANGELOG.md)
 
-La V1 permet de créer, documenter, vérifier, versionner, restaurer et
-matérialiser des Exemplaires. Elle ne sauvegarde pas les parties de jeux, ne
-répare pas automatiquement tous les fichiers et ne fournit aucun outil Arrrr.
+V1 can create, document, verify, version, restore and materialize Exemplars. It does not back up game saves, automatically repair every file, or provide any Arrrr tool.
 
-## Ce que Détenir fait aujourd’hui
+## What Detenir does today
 
-### Créer un exemplaire
+### Create an Exemplar
 
-- Sélectionne une installation ou un installateur, puis peut ajouter d’autres
-  éléments : dossier, installateur, document ou fichier complémentaire.
-- Réunit ces éléments dans un même `CompositionPlan` en conservant leur
-  `source_id` et la provenance de chaque composant.
-- Classe les fichiers en composants fondamentaux, officiels, documentaires,
-  médias, communautaires et mémoire du joueur.
-- Permet de rechercher les fichiers, d’ouvrir ou fermer leurs groupes, de les
-  inclure ou exclure individuellement ou en masse, et de choisir leur statut
-  obligatoire ou optionnel.
-- Crée un exemplaire [BagIt](https://datatracker.ietf.org/doc/html/rfc8493)
-  avec empreintes et validation d’intégrité.
-- Génère un `PASSEPORT.md`, un `JOURNAL.md` et, lorsque des sources sont
-  trouvées, un `SOURCES.json`.
-- Enregistre systématiquement l’état initial dans `metadata/states.json` et
-  l’événement `EXEMPLAR_CREATED` dans `metadata/journal.json`.
-- Publie le résultat de façon transactionnelle, l’indexe dans la collection,
-  l’audite après publication puis crée un point de restauration initial.
-- Propose ensuite de créer immédiatement une copie vérifiée dans un autre
-  emplacement, sans déplacer l’original géré par Détenir.
+- Select an installation or installer, then add folders, installers, documents or other files.
+- Combine them in one `CompositionPlan`, preserving each `source_id` and component provenance.
+- Classify files as core, official, documentation, media, community and player-memory components.
+- Search files, open or close groups, include or exclude files individually or in bulk, and mark them required or optional.
+- Create a [BagIt](https://datatracker.ietf.org/doc/html/rfc8493) Exemplar with hashes and integrity validation.
+- Generate `PASSEPORT.md`, `JOURNAL.md` and, when sources are found, `SOURCES.json`.
+- Record the initial state in `metadata/states.json` and the `EXEMPLAR_CREATED` event in `metadata/journal.json`.
+- Publish transactionally, index the Exemplar in the Library, audit it, and create an initial restore point.
+- Offer to create an immediate verified copy elsewhere without moving the original managed by Detenir.
 
-Une création qui échoue avant l’indexation est annulée : le staging est retiré
-et un éventuel exemplaire remplacé est restauré. Si le point de restauration
-initial échoue après un audit sain, l’exemplaire reste disponible avec un
-avertissement explicite.
+A failed creation before indexing is rolled back: staging is removed and a replaced Exemplar is restored. If the initial restore point fails after a healthy audit, the Exemplar remains available with an explicit warning.
 
-Le parcours de création reste progressif : choix du contenu, analyse, résultat
-reconnu, puis configuration. Le cas mono-élément reste simple ; les contrôles
-multi-élément apparaissent seulement lorsque l’utilisateur ajoute un autre
-contenu. L’interface distingue systématiquement :
+The creation flow is progressive: content selection, analysis, recognized result, then configuration. Single-item creation stays simple; multi-item controls appear only when more content is added. The interface distinguishes content used, provenance, type and local location. Technical identifiers and evidence (`product_id`, `confidence`, `detected_by`, `evidence`, `source_id`) remain available in details.
 
-- le **contenu utilisé**, c’est-à-dire les fichiers et dossiers ajoutés ;
-- la **provenance**, limitée à GOG, Steam, Epic, ajout manuel ou inconnue ;
-- le **type**, par exemple installation locale, installateur ou document ;
-- l’**emplacement**, qui contient uniquement le chemin local.
+### Analyze and identify
 
-Les identifiants et preuves techniques (`product_id`, `confidence`,
-`detected_by`, `evidence`, `source_id`) restent accessibles dans les détails
-sans alourdir le parcours normal.
+- Analyze a folder without necessarily creating an Exemplar.
+- Detect local GOG, Steam and Epic manifests when available.
+- Preserve local metadata and hashes in provenance.
+- Detect some known Steam/Epic dependencies without claiming complete DRM or autonomy analysis.
+- Optionally enrich results after analysis; normal scans make no network requests.
 
-### Analyser et identifier
+### Enrich information and covers
 
-- Analyse un dossier sans obligatoirement créer d’exemplaire.
-- Détecte localement les manifestes GOG, Steam et Epic quand ils sont
-  disponibles.
-- Conserve les métadonnées locales et leurs empreintes dans la provenance.
-- Détecte quelques dépendances Steam/Epic connues, sans prétendre effectuer
-  une analyse complète du DRM ou de l’autonomie.
-- Peut lancer volontairement un enrichissement après l’analyse ; aucune
-  requête réseau n’est effectuée pendant un scan normal et cette étape reste
-  facultative avant la création.
+Detenir can resolve exact identities from known Steam or GOG identifiers, or search Steam and PCGamingWiki by title when no usable identifier exists. It shows all candidates and a preview before applying anything; ambiguous results are never selected automatically.
 
-### Enrichir les informations et les covers
+It offers title, developer, publisher, release date, summary, external IDs, genres and platforms when available. Local values win by default when they conflict with remote values, while accepted values retain provider, source, confidence, retrieval date and external ID.
 
-- Recherche une identité exacte à partir des identifiants Steam ou GOG connus.
-  Sans identifiant exploitable, Steam et PCGamingWiki sont aussi interrogés par
-  titre ; les mentions d’édition courantes peuvent être retirées pour retrouver
-  le titre canonique, tout en laissant le choix final à l’utilisateur.
-- Présente tous les jeux candidats et une prévisualisation avant toute
-  application. Un résultat ambigu n’est jamais choisi automatiquement.
-- Propose titre, développeur, éditeur, date de sortie, résumé, identifiants
-  externes, genres et plateformes selon les données disponibles.
-- Conserve une valeur locale par défaut lorsqu’elle entre en conflit avec une
-  valeur distante. Chaque valeur acceptée garde son provider, sa source, sa
-  confiance, sa date de récupération et son identifiant externe.
-- Utilise Steam Store et un provider PCGamingWiki minimal derrière un même
-  contrat `MetadataProvider`. L’intégration Steam historique reste compatible.
-- Ne confond pas les identifiants techniques locaux (`folder_…`, `source_…` ou
-  empreinte d’installateur) avec un AppID Steam ou un `product_id` GOG.
-- Met en cache les résultats et les covers sous `data/cache/metadata/`. Les
-  covers déjà récupérées restent visibles hors ligne dans la Bibliothèque et la
-  Fiche ; sans cover, le placeholder existant est conservé.
-- Résout la présentation de cover par le même chemin dans la Bibliothèque et la
-  Fiche, y compris lorsque le cache lié au titre redirige vers un AppID connu.
-- Classe les visuels selon leur usage : affiche portrait en `cover`, bannière
-  horizontale en `hero`, logo en `logo` et capture en `screenshot`. Dimensions,
-  ratio, provider et URL source suivent chaque candidat afin que le resolver
-  privilégie une affiche proche de 2:3 avec une résolution suffisante.
-- Pour Steam, tente de résoudre l’affiche officielle `library_600x900_2x` liée à
-  l’AppID. Les `capsule_image` et `header_image`, horizontales, ne sont jamais
-  proposées comme jaquettes. Si aucune affiche portrait n’existe, la Fiche et la
-  Bibliothèque conservent leur placeholder.
-- Le rendu ne déforme jamais un visuel : une cover portrait adaptée peut remplir
-  son cadre ; un ratio inconnu ou atypique utilise `object-fit: contain`, et une
-  image horizontale connue n’est pas affichée à la place d’une jaquette.
-- Lors de la création initiale, les valeurs descriptives explicitement choisies
-  sont recopiées dans une section dédiée du Passeport avec leur provider,
-  confiance, identifiant, URL source et date de récupération. Elles restent
-  distinctes de l’identité et des preuves locales.
-- Les fichiers du cache et les covers restent des assets d’interface : ils ne
-  sont jamais ajoutés au BagIt, au Passeport, au Journal, à `SOURCES.json` ou
-  aux états d’un Exemplaire. Enrichir une Fiche déjà construite ne réécrit pas
-  silencieusement son Passeport ni ses manifestes d’intégrité.
+Steam Store and a minimal PCGamingWiki provider share the `MetadataProvider` contract. Results and covers are cached under `data/cache/metadata/`, so already retrieved covers remain available offline. Covers are UI assets only: they are never added to the BagIt payload, Passport, Journal, `SOURCES.json` or Exemplar states.
 
-PCGamingWiki est utilisé uniquement via ses redirections publiques par AppID ou
-identifiant GOG et ses API MediaWiki publiques de recherche/lecture. Les
-requêtes Cargo structurées peuvent nécessiter un Bot Password depuis la
-migration annoncée pour août 2026 ; Détenir ne les utilise pas, ne demande
-aucun secret et accepte donc que certaines informations détaillées restent
-absentes.
+PCGamingWiki is accessed only through public redirects and public MediaWiki search/read APIs. Cargo queries are not used and no secret is requested. During the real test on 24 August 2026, the public redirect returned HTTP 403; Detenir reports that provider as unavailable and continues with Steam or cache. The real POSTAL test (Steam AppID `232770`) resolved an official 600x900 portrait cover; horizontal capsule and header images remain `hero` assets and are not used as covers.
 
-Lors du test réel du 24 août 2026, la redirection publique PCGamingWiki a
-répondu HTTP 403 malgré le User-Agent dédié. La
-[documentation du service](https://www.pcgamingwiki.com/wiki/PCGamingWiki%3AAPI)
-décrit ce code comme un blocage possible de l’agent ou de l’adresse IP. Détenir le
-signale comme provider indisponible et poursuit avec Steam ou le cache, sans
-bloquer l’utilisateur.
+### Manage the Library
 
-Le test réel POSTAL (AppID Steam `232770`) résout une affiche officielle
-600×900, ratio 0,667. La capsule 231×87 et le header 460×215 restent des
-`hero` ; l’affiche portrait est la seule cover proposée et mise en cache.
+- Browse, search and filter existing Exemplars.
+- Open an Exemplar folder, Passport or Journal.
+- Preserve history when a folder disappears and cautiously reassociate it inside Detenir's managed area.
+- Display cached Metadata V1 information and covers without requiring a network connection.
 
-### Gérer la bibliothèque
+### Verify, document changes and restore
 
-- Consulte, recherche et filtre les exemplaires existants.
-- Ouvre le dossier, le Passeport ou le Journal d’un exemplaire.
-- Conserve l’historique d’un exemplaire dont le dossier a disparu et permet de
-  le réassocier prudemment dans l’espace Détenir.
-- Affiche les informations et la cover appliquées depuis le cache Metadata V1,
-  sans rendre le réseau nécessaire à l’ouverture de la collection.
+- Audit one Exemplar or the whole Library in read-only mode.
+- Detect missing, added, modified and probably moved files, including BagIt document changes.
+- Preserve audit history and export JSON and Markdown reports.
+- Create complete or SHA-256 deduplicated restore points.
+- Require explicit change classification before approving a new reference.
+- Restore an earlier version transactionally and audit it again.
 
-### Vérifier, documenter les changements et restaurer
+### Local data and maintenance
 
-- Audite un exemplaire ou toute la collection en lecture seule.
-- Détecte les fichiers manquants, ajoutés, modifiés et les déplacements
-  probables, ainsi que les changements de documents BagIt.
-- Conserve l’historique des audits et exporte des rapports JSON et Markdown.
-- Crée des points de restauration complets ou dédupliqués par SHA-256.
-- Demande de classifier explicitement les changements avant de les approuver
-  comme nouvelle référence.
-- Restaure transactionnellement une version antérieure puis la ré-audite.
+- Export the Library index and ZIP local indexes (Library, settings and audits) without copying large Exemplars.
+- Open the user data root and export a redacted support diagnostic.
+- Measure and clear only rebuildable Metadata, Sources and legacy Exemplar caches, excluding `third_party` and durable data.
+- Write critical indexes atomically and serialize sensitive write operations.
+- Detect abandoned staging and backups after a crash; ambiguous cases remain for review rather than deleting the only possible copy.
 
-### Données locales et maintenance
+### Interface and navigation
 
-- Exporte l’index de collection et crée une archive ZIP des index locaux
-  (collection, paramètres et audits), sans recopier les exemplaires volumineux.
-- Ouvre la racine utilisateur depuis Paramètres ou Maintenance et exporte un
-  diagnostic de support expurgé vers un emplacement choisi.
-- Mesure et vide uniquement les caches reconstruisibles Metadata, Sources et
-  ancien cache Exemplaires, sans inclure `third_party` ni les données durables.
-- Écrit les index critiques de façon atomique.
-- Sérialise les opérations d’écriture sensibles.
-- Détecte au démarrage les staging et sauvegardes abandonnés après un crash.
-  Un cas ambigu est conservé pour examen : Détenir ne supprime pas
-  automatiquement la seule copie possible.
+The home screen prioritizes **Create** and **Analyze**, then the Library, audit-based health status and compact tools. A persistent compact navigation bar provides Home, Library, Create, Analyze and Settings. Audits and restores remain technically distinct but are grouped under **Verify & Restore**.
 
-### Interface et navigation
+The V2 visual direction gives each screen its own density: editorial home, collection Library, object-like Exemplar sheet, technical Console and document reader. Four offline typography roles are centralized: Helvetica for the UI, Oswald for short accents, Source Serif 4 for documents and IBM Plex Mono for paths, identifiers and technical output. Sable, Light, Dark and Symmetry share visual roles while retaining their own palettes and component overrides.
 
-- L’accueil met d’abord en avant **Créer** et **Analyser**, puis la Bibliothèque,
-  un état de santé fondé uniquement sur les audits réellement disponibles et
-  des outils plus compacts. Paramètres, Maintenance et Console restent dans
-  des accès secondaires.
-- Une navigation supérieure compacte et persistante donne accès à Accueil,
-  Bibliothèque, Créer, Analyser et Paramètres sans dépendre uniquement du
-  bouton Retour.
-- La navigation utilise un registre de vues et un historique de retour commun,
-  sans perdre le brouillon de création.
-- Le brouillon de création et l’Exemplaire ouvert dans une fiche disposent
-  d’états séparés.
-- Les audits et les restaurations restent techniquement distincts, mais sont
-  regroupés sous l’entrée **Contrôler & restaurer**.
-- Les fonctions non implémentées ne sont pas simulées.
-- La direction artistique V2 donne à chaque écran une densité propre : accueil
-  éditorial, bibliothèque de collection, fiche « objet », Console technique et
-  lecteur documentaire. Les sections ouvertes, lignes d’archive, références et
-  faibles rayons remplacent les conteneurs génériques trop présents.
-- Quatre rôles typographiques hors ligne sont centralisés : Helvetica pour
-  l’interface, Oswald pour les accents courts, Source Serif 4 pour les
-  documents et IBM Plex Mono pour les chemins, identifiants et sorties
-  techniques. Chaque pile conserve des polices de repli locales.
-- Sable, Clair, Sombre et Symmetry partagent seulement un contrat de rôles
-  visuels. Leurs palettes, matières et éventuelles surcharges de composants
-  vivent dans une feuille dédiée chargée après les styles communs. Symmetry
-  ajoute ainsi sa profondeur, ses panneaux fumés et ses compositions équilibrées
-  sans dupliquer les vues métier ni modifier le thème par défaut.
-- Le design system respecte les fenêtres étroites, le focus clavier et
-  `prefers-reduced-motion`.
-- La marque, le logo raster avec fallback CSS, les icônes SVG et les
-  emplacements de futures jaquettes sont centralisés dans un composant visuel.
-  Une évolution de logo ou de famille d’icônes ne nécessite donc pas de modifier
-  les vues métier.
-- La Bibliothèque prépare l’affichage futur de jaquettes, plateformes,
-  provenances, versions et badges sans dépendre d’un service d’images.
+The design system supports narrow windows, keyboard focus and `prefers-reduced-motion`. Branding, the raster logo with CSS fallback, SVG icons and future cover slots are centralized. The Library is ready for future covers, platforms, provenance, versions and badges without requiring an image service.
 
-Pour ajouter un thème, déclarer son identifiant et son libellé dans
-`static/js/components/themes.js`, puis définir ses rôles sous
-`html[data-theme="…"]` dans `static/css/themes.css`. Des surcharges placées à
-la suite de ce bloc peuvent aller jusqu’à redéfinir complètement les composants
-du thème ; aucune liste dupliquée n’est à maintenir dans l’écran Paramètres.
-Les règles complètes de reprise sont regroupées dans
-[`docs/REGLES_INTERFACE_DA.md`](docs/REGLES_INTERFACE_DA.md).
+### Session Console
 
-### Console de session
+**Settings -> Console** opens an internal activity viewer without a shell or command input. Events are kept in a thread-safe in-memory buffer of 1,000 entries and disappear on restart. Each event has a timestamp, level (`DEBUG`, `INFO`, `WARNING`, `ERROR` or `SUCCESS`), category and human message. Passwords, tokens, API keys, cookies and usual authorization headers are redacted before entering the buffer. No log file is created in V1.
 
-**Paramètres → Console** ouvre un visualiseur d’activité interne, sans shell et
-sans saisie de commande. Les événements sont conservés uniquement en mémoire
-dans un buffer thread-safe de 1 000 entrées : les plus anciens disparaissent
-automatiquement et un redémarrage vide donc l’historique.
+The viewer polls incrementally every 750 ms and supports filtering, searching, paused auto-scroll, technical details, clearing and copying visible activity. An external native Console window shares the same buffer and only one such window is created at a time. This session Console is distinct from `JOURNAL.md`, which permanently documents an Exemplar's history.
 
-Chaque événement possède un horodatage, un niveau (`DEBUG`, `INFO`, `WARNING`,
-`ERROR` ou `SUCCESS`), une catégorie et un message humain. Les catégories
-actuelles couvrent l’application, l’analyse, la création, les audits, les
-versions, la restauration, la matérialisation, les métadonnées et la
-maintenance. La catégorie `external_tool` isole les événements de l’intégration
-expérimentale Arrrr lorsqu’elle est activée explicitement.
+### Experimental Arrrr
 
-L’écran se met à jour par polling incrémental toutes les 750 ms. Il permet de
-filtrer, rechercher, suspendre le défilement automatique, afficher les détails
-techniques, vider le buffer ou copier l’activité visible. Les mots de passe,
-tokens, clés API, cookies et en-têtes d’autorisation usuels sont masqués avant
-d’entrer dans le buffer. Aucun fichier de log n’est créé par cette V1.
+Arrrr is an optional CLI integration, disabled by default and limited to Steamless and SteamAutoCrack. The normal RC build includes neither tool. A Windows PyInstaller mode reserved for local tests can include copies under `third_party/`; it is not a redistributable artifact until exact licenses are audited. Real tools have not been validated; automated tests use controlled fake executables only. No tool, including a version query, runs at startup.
 
-Le bouton **Ouvrir dans une fenêtre séparée** détache le lecteur dans une
-seconde fenêtre native. Elle partage le même buffer et continue donc de recevoir
-les événements pendant que l’utilisateur agit dans la fenêtre principale. Une
-seule fenêtre Console externe est créée : une nouvelle demande remet celle qui
-existe déjà au premier plan ; après sa fermeture, elle peut être recréée.
+Explicit runs operate on a staging copy, reject links and special files, verify SHA-256 differences, use Detenir's write lock and require confirmation. See [the Arrrr documentation](docs/ARRRR_EXPERIMENTAL.md) and [third-party notices](docs/THIRD_PARTY_NOTICES.md).
 
-Cette Console décrit l’activité technique de la session. Elle reste distincte
-de `JOURNAL.md`, qui documente durablement l’histoire d’un Exemplaire.
+### Markdown reader
 
-### Arrrr expérimental
+The reusable `MarkdownViewer` renders `PASSEPORT.md` and `JOURNAL.md` with shared headings, paragraphs, lists, quotes, separators, code and safe web links. Raw HTML and dangerous schemes such as `javascript:` and `file:` are neutralized. The Python API keeps a closed list of allowed Exemplar documents.
 
-Arrrr est une intégration CLI optionnelle, désactivée par défaut et limitée à
-Steamless et SteamAutoCrack. Le build RC normal n’embarque aucun de ces outils.
-Un mode PyInstaller Windows explicitement réservé aux tests locaux peut inclure
-les copies installées sous `third_party/`; il ne constitue pas un artefact
-redistribuable avant audit des licences exactes. Les outils réels ne sont pas
-encore validés : les tests automatisés emploient exclusivement de faux
-exécutables contrôlés. Aucun outil, pas même une interrogation de version,
-n’est lancé à l’ouverture de Détenir.
+### Materialize
 
-Une exécution demandée explicitement travaille sur une copie en staging. La
-publication refuse les liens, fichiers spéciaux et divergences SHA-256, utilise
-le verrou d’écriture de Détenir et reste soumise à une validation explicite.
-Les essais réels devront être effectués ultérieurement dans une VM Windows.
+**Materialize** creates a verified copy of an Exemplar in a selected folder: it audits the original, checks size and free space, copies to local staging, verifies the new BagIt folder, then publishes it. An interruption leaves no partial copy. The original remains under the managed `exemplaires/` directory.
 
-L’architecture, les protections, les limites et la procédure d’ajout d’un futur
-adaptateur sont documentées dans
-[`docs/ARRRR_EXPERIMENTAL.md`](docs/ARRRR_EXPERIMENTAL.md). Les licences de
-référence sont présentes dans
-[`third_party_licenses/`](third_party_licenses/README.md) et leur provenance est
-recensée dans [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md).
+## Not yet available
 
-### Lecteur Markdown
+- Complete autonomy, dependency, DRM and reinstallability analysis.
+- Document editing in the application.
+- Complete automatic or assisted repair pipeline.
+- Game-save backup.
+- Moving a managed Exemplar outside `exemplaires/`, installer generation or disk formatting.
+- Windows, macOS and Linux variants in one Exemplar.
+- Metadata providers beyond Steam Store and PCGamingWiki, including IGDB and SteamGridDB.
+- Real Windows validation of Arrrr adapters; current coverage uses local fixtures only.
 
-Le lecteur interne est désormais un composant `MarkdownViewer` réutilisable.
-La Fiche Exemplaire continue de lui confier `PASSEPORT.md` et `JOURNAL.md`, avec
-un rendu commun des titres, paragraphes, listes, citations, séparateurs, code
-et liens web sûrs. Le HTML brut est neutralisé ; les schémas dangereux tels que
-`javascript:` et `file:` ne deviennent jamais des liens.
-
-L’API Python conserve une liste fermée de documents autorisés dans le contexte
-de l’Exemplaire. Le composant pourra donc servir à une future vue Documentation
-sans offrir au frontend un lecteur de chemin arbitraire.
-
-### Matérialiser
-
-L’écran crée une copie vérifiée d’un Exemplaire vers un dossier choisi : il
-contrôle d’abord l’original, calcule la taille et l’espace disponible, copie
-dans un staging local, vérifie le nouveau bag puis le publie. Une interruption
-ne laisse aucune copie partielle. L’original reste dans l’espace utilisateur
-`exemplaires/` géré par Détenir afin que les audits, versions, restaurations et
-suppressions sécurisées continuent de fonctionner.
-
-## Ce qui n’est pas encore disponible
-
-- Analyse complète de l’autonomie, des dépendances, du DRM et de la capacité
-  de réinstallation.
-- Édition documentaire depuis l’application.
-- Pipeline complet de réparation automatique ou assistée.
-- Sauvegarde des parties de jeu.
-- Déplacement d’un Exemplaire géré hors de l’espace `exemplaires/`, génération
-  d’installeur ou formatage de disque.
-- Variantes Windows, macOS et Linux dans un même exemplaire.
-- Providers de métadonnées autres que Steam Store et PCGamingWiki, notamment
-  IGDB ou SteamGridDB.
-- Validation réelle des adaptateurs Arrrr sous Windows ; leur état actuel reste
-  expérimental et repose uniquement sur des fixtures locales.
-
-Le dossier `detenir_core/experimental/reinstall_builder` contient un prototype
-séparé de paquet de restauration et d’intégration Ludusavi. Il n’est pas
-chargé par l’application principale et ne représente pas une fonctionnalité
-stable de Détenir.
+`detenir_core/experimental/reinstall_builder` is a separate restoration and Ludusavi prototype. It is not loaded by the main application and is not a stable Detenir feature.
 
 ## Installation
 
-La procédure complète par OS et les diagnostics sont dans
-[`docs/INSTALLATION.md`](docs/INSTALLATION.md). Installation minimale sur
-macOS/Linux :
+Full OS procedures and diagnostics are in [the installation guide](docs/INSTALLATION.md).
 
 ```bash
 python3 -m venv .venv
@@ -323,7 +128,7 @@ python3 -m pip install -r requirements.txt
 python3 scripts/diagnostic_environment.py
 ```
 
-Sous Windows :
+On Windows:
 
 ```powershell
 python -m venv .venv
@@ -333,196 +138,99 @@ python -m pip install -r requirements.txt
 python scripts\diagnostic_environment.py
 ```
 
-Le runtime V1 est figé sur `pywebview==6.2.1` et `bagit==1.9.0`. Python 3.9.6
-sur macOS est l’environnement réellement validé ; Python 3.9 à 3.13 est la
-plage candidate à qualifier pour la Release Candidate. Python 3.14 n’est pas
-déclaré incompatible, mais reste à tester avec pywebview correctement installé.
+V1 is pinned to `pywebview==6.2.1` and `bagit==1.9.0`. Python 3.9.6 on macOS is the environment actually validated; Python 3.9 through 3.13 is the candidate range for the RC. Python 3.14 remains to be tested.
 
-## Lancer Détenir
-
-macOS / Linux :
+## Run Detenir
 
 ```bash
 python3 main.py
 ```
 
-Windows :
+On Windows:
 
 ```powershell
 python main.py
 ```
 
-Détenir ouvre une fenêtre locale pywebview, pas une application web distante.
+Detenir opens a local pywebview window, not a remote web application.
 
-## Construire l’application macOS
+## Build the macOS application
 
 ```bash
 zsh scripts/build_macos.sh
 ```
 
-Le script utilise PyInstaller, inclut `static/` et `docs/`, et produit
-`dist/Détenir.app`. L’application générée n’est actuellement ni signée, ni
-notarisée, ni validée comme artefact RC. Une signature Apple Developer reste
-nécessaire avant une distribution publique.
+The script uses PyInstaller, includes `static/` and `docs/`, and produces `dist/Détenir.app`. It is currently unsigned, not notarized and not validated as an RC artifact. An Apple Developer signature is required before public distribution.
 
-Un script candidat Windows est également préparé :
+A Windows candidate script is also prepared:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
 ```
 
-Il doit être exécuté et validé sous Windows et vise un dossier
-`dist\Détenir\` contenant `Détenir.exe`. Aucun build Windows validé ni script
-de build Linux n’est encore fourni.
-
-Pour un build **local de test Arrrr**, après installation manuelle des outils
-dans les dossiers ignorés par Git :
+It must be executed and validated on Windows and targets `dist\Détenir\Détenir.exe`. No validated Windows build or Linux build script is provided. For a local Arrrr test bundle only:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -IncludeArrrrTools
 ```
 
-Ce mode ajoute Steamless, SteamAutoCrack et `third_party_licenses/` au bundle.
-Il ne doit pas être publié tant que les versions exactes et toutes leurs
-dépendances n’ont pas fait l’objet d’un audit de redistribution.
+Do not publish that bundle until exact versions and all redistribution dependencies have been audited.
 
-## Première utilisation
+## First use
 
-1. Lancer Détenir avec le même Python que celui utilisé pour l’installation.
-2. Créer un premier Exemplaire à partir d’une copie de test.
-3. Examiner le Passeport, le Journal et la provenance détectée.
-4. Vérifier l’Exemplaire et son point de restauration initial.
-5. Lire [Comprendre mon Exemplaire](docs/COMPRENDRE_MON_EXEMPLAIRE.md), également
-   accessible depuis l’accueil de l’application.
+1. Run Detenir with the same Python used for installation.
+2. Create a first Exemplar from a test copy.
+3. Examine its Passport, Journal and detected provenance.
+4. Verify the Exemplar and its initial restore point.
+5. Read [Understanding my Exemplar](docs/COMPRENDRE_MON_EXEMPLAIRE.md).
 
-## Format d’un exemplaire
+## Exemplar format
 
-Un nouvel exemplaire contient notamment :
+An Exemplar contains, among other files:
 
 ```text
-Mon_Jeu/
+My_Game/
 ├── bagit.txt
 ├── bag-info.txt
 ├── manifest-sha256.txt
 ├── tagmanifest-sha256.txt
-├── data/                     # payload BagIt : contenu réellement préservé
+├── data/
 │   ├── Jeu/
-│   ├── Documentation/       # uniquement si présente
-│   ├── Médias/              # uniquement si présents
-│   ├── Bonus/               # uniquement si présents
-│   └── Mods/                # uniquement si présents
-├── LIRE-MOI.md              # point d’entrée humain autonome
-├── PASSEPORT.md              # lecture humaine : identité et composition
-├── JOURNAL.md                # journal humain
-├── SOURCES.json              # provenance, si des sources sont disponibles
+│   ├── Documentation/
+│   ├── Médias/
+│   ├── Bonus/
+│   └── Mods/
+├── LIRE-MOI.md
+├── PASSEPORT.md
+├── JOURNAL.md
+├── SOURCES.json
 └── metadata/
-    ├── states.json           # état initial et états futurs
-    └── journal.json          # événements structurés
+    ├── states.json
+    └── journal.json
 ```
 
-`bag-info.txt` porte `Detenir-Structure-Version: 2`. Les Exemplaires
-historiques avec `fondamental/`, `documentaire/` ou `media/` restent pris en
-charge sans migration. Les noms physiques V2 sont français et stables ; ils ne
-varient pas selon la langue de l’interface.
+The physical names `Jeu/`, `Documentation/`, `Médias/`, `LIRE-MOI.md`, `PASSEPORT.md` and `JOURNAL.md` are stable format names; they are not renamed when the interface language changes. `bag-info.txt` carries `Detenir-Structure-Version: 2`. Historical Exemplars remain supported.
 
-Les exemplaires restent des dossiers lisibles hors de Détenir. Les versions
-restaurables sont stockées séparément sous `versions/` dans la racine
-utilisateur ; en mode
-dédupliqué, elles dépendent de ces blocs SHA-256 partagés.
+## Local data
 
-## Données locales
+The persistent user root is `~/Library/Application Support/Detenir` on macOS, `%LOCALAPPDATA%\Detenir` on Windows, and `$XDG_DATA_HOME/detenir` (or `~/.local/share/detenir`) on Linux. `DETENIR_DATA_DIR` selects another root for controlled development. The old repository `data/collection.json` is user data and must never be committed as code by accident.
 
-Détenir utilise désormais une racine persistante conforme au système :
+The root contains `collection.json`, `parametres.json`, `audits.json`, managed `exemplaires/`, restore `versions/`, rebuildable metadata and source caches, Arrrr staging under `cache/third_party/`, and user-requested reports, exports and backups. Before the first launch that may migrate an old `data/` folder, make a complete copy in a separate location. Detenir copies to staging, verifies SHA-256 hashes, updates only managed Exemplar paths and publishes the new root transactionally; the old folder remains intact. It refuses automatic merging when both roots already contain data. An unreadable `collection.json` opens protection mode rather than an empty Library, and no Exemplar is deleted.
 
-- macOS : `~/Library/Application Support/Detenir` ;
-- Windows : `%LOCALAPPDATA%\Detenir` ;
-- Linux : `$XDG_DATA_HOME/detenir`, ou `~/.local/share/detenir` si XDG n’est
-  pas défini.
-
-Pour un test ou un lancement de développement contrôlé, `DETENIR_DATA_DIR`
-permet de choisir une autre racine. Un chemin relatif est résolu depuis le
-dossier de lancement ; un chemin absolu est recommandé. Lorsqu’un override est
-présent, aucune migration depuis le dépôt n’est déclenchée automatiquement.
-
-La structure interne contient notamment :
-
-- `collection.json` : index de la bibliothèque ;
-- `parametres.json` : préférences locales ;
-- `audits.json` : historique des contrôles ;
-- `exemplaires/` : Exemplaires gérés ;
-- `versions/` : points de restauration et blobs dédupliqués ;
-- `cache/metadata/` et `cache/sources/` : informations d’interface récupérées ;
-- `cache/third_party/` : stagings Arrrr en attente de publication ou de rejet ;
-- `rapports/`, `exports/`, `sauvegardes/` : sorties demandées par l’utilisateur.
-
-### Migration de l’ancien dossier `data/`
-
-**Avant le premier démarrage susceptible de migrer les données, sauvegarder
-l’intégralité de l’ancien dossier `data/` dans un emplacement distinct.** Ne
-pas utiliser le dossier original pour un essai destructif de migration.
-
-Au premier démarrage sans nouvelle racine existante, Détenir copie l’ancien
-`data/` vers un staging, vérifie chaque fichier par SHA-256, adapte uniquement
-les chemins d’Exemplaires gérés dans les index puis publie la nouvelle racine.
-L’ancien dossier reste intact. Un marqueur versionné rend l’opération
-idempotente. Si l’ancien et le nouvel emplacement contiennent tous deux des
-données, Détenir refuse toute fusion automatique et affiche un conflit.
-
-Les caches Metadata et Sources sont migrés. Les stagings expérimentaux Arrrr
-et les fichiers temporaires d’écriture clairement identifiés ne le sont pas.
-Les Exemplaires, versions, audits, paramètres, exports, rapports et sauvegardes
-locales sont conservés.
-
-Une seule instance de Détenir peut utiliser une racine donnée. Le verrou repose
-sur les primitives du système et se libère automatiquement si le processus
-s’arrête, même brutalement. Un fichier de verrou restant n’interdit donc pas à
-lui seul un futur démarrage.
-
-Si `collection.json` est illisible, l’application affiche un mode protection au
-lieu d’une bibliothèque vide. Aucun Exemplaire n’est supprimé et les opérations
-d’écriture liées à la collection restent bloquées jusqu’à résolution du
-problème. Maintenance permet de consulter l’état minimal de la racine.
-
-L’ancien `data/collection.json` du dépôt reste une donnée utilisateur tant que
-la migration n’a pas été examinée ; il ne doit jamais être ajouté à un commit
-de code par inadvertance.
-
-## Structure du code
+## Code structure
 
 ```text
-main.py                     API pywebview et orchestration transactionnelle
-static/index.html           shell, vues existantes et branchement des événements
-static/css/app.css          structure visuelle, primitives et styles des vues
-static/css/themes.css       contrat, palettes et surcharges propres aux thèmes
-static/js/ui-core.js        routes, navigation, état et composants réutilisables
-static/js/api.js            API navigateur de secours, derrière l’accès API commun
-static/js/components/
-  themes.js                 registre central des thèmes et application du choix
-  visuals.js                marque, registre d’icônes et emplacements de jaquette
-  metadata-preview.js       recherche, candidats, preview et conflits metadata
-  navigation.js             navigation principale compacte et persistante
-  markdown-viewer.js        rendu Markdown générique et sécurisé
-static/js/views/home.js     accueil hiérarchisé et état rapide de collection
-static/js/views/create.js   parcours Créer mono-source et multi-source
-static/js/views/console.js  rendu, filtres et comportement de la Console
-detenir_core/
-  console.py                buffer mémoire, catégories et sanitisation
-  integrations/third_party/ registre, exécuteur sécurisé et adaptateurs Arrrr
-  metadata/                 providers normalisés, resolver, cache et covers UI
-  analyseur.py              scan, détection et classification
-  sources/                  connecteurs locaux GOG / Steam / Epic et Steam Store
-  constructeur.py           staging, BagIt et finalisation documentaire
-  validateur.py             critères de validation
-  audit.py                  audit BagIt, historique et exports
-  versions.py               versionnement et restauration
-  collection.py             collection, exports et récupération de crash
-  journal.py                journaux et états structurés atomiques
-  modeles.py                modèles de composition, provenance et états
-  securite.py               contrôle des chemins sensibles
-  chemins.py                racine utilisateur, migration et verrou mono-instance
+main.py                     pywebview API and transaction orchestration
+static/index.html           shell, views and event wiring
+static/js/ui-core.js        routes, navigation, state and shared components
+static/js/api.js            browser fallback API
+static/js/components/       themes, visuals, metadata and Markdown viewer
+static/js/views/             Home, Create and Console views
+detenir_core/               analysis, construction, validation, audit,
+                            versions, restoration, collection and security
 ```
 
-## Vérifier le projet
+## Verify the project
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -533,72 +241,28 @@ node tests/test_markdown_viewer.js
 node tests/test_metadata_ui.js
 node tests/test_ui_architecture.js
 node tests/test_design_system.js
-node --check tests/test_create_ui.js
-node --check tests/test_console_ui.js
-node --check tests/test_markdown_viewer.js
-node --check tests/test_metadata_ui.js
-node --check tests/test_ui_architecture.js
-node --check tests/test_design_system.js
-node --check static/js/ui-core.js
-node --check static/js/api.js
-node --check static/js/components/themes.js
-node --check static/js/components/visuals.js
-node --check static/js/components/metadata-preview.js
-node --check static/js/components/navigation.js
-node --check static/js/components/markdown-viewer.js
-node --check static/js/views/home.js
-node --check static/js/views/create.js
-node --check static/js/views/console.js
+node tests/test_i18n.js
 ```
 
-À l’état actuel, la suite compte **251 tests pytest**, dont **239 sont aussi
-découverts par unittest**. Elle couvre notamment BagIt,
-construction transactionnelle, validations, provenance, audits, versions,
-restauration, matérialisation vérifiée, Console mémoire, sanitisation,
-opérations de fichiers, Metadata V1, l’exclusion des fichiers parasites système,
-la récupération après crash, la migration de la racine utilisateur, le verrou
-inter-processus et la sécurisation d’Arrrr avec de faux exécutables.
-Les six suites Node
-vérifient en complément le parcours Créer, le vocabulaire de provenance, le
-multi-élément, la Console, le `MarkdownViewer`, le registre des vues, le design
-system, l’accueil, l’état, l’accès API, la prévisualisation des métadonnées, les
-conflits, les covers et les parcours de navigation critiques.
+The current suite contains **259 pytest tests**, of which **239 are also discovered by unittest**. The seven Node suites cover the critical UI flows, Console, Markdown viewer, metadata, navigation, design system and FR/EN internationalization. See [`docs/VALIDATION_RC.md`](docs/VALIDATION_RC.md) for the manual platform checklist.
 
-## Utilisation prudente
+## Careful use
 
-Avant de traiter une collection importante, effectuer un essai sur une copie
-de jeu. Vérifier ensuite le Passeport, le Journal, l’audit sain et le point de
-restauration initial avant de supprimer toute autre copie.
+Before processing a large collection, test on a copy. Then verify the Passport, Journal, healthy audit and initial restore point before removing any other copy.
 
-## Licence
+## License
 
-Détenir est distribué sous la **GNU General Public License version 3 ou toute
-version ultérieure**, identifiant SPDX `GPL-3.0-or-later`. Le texte officiel
-intégral se trouve dans [`LICENSE`](LICENSE).
+Detenir is distributed under the **GNU General Public License version 3 or any later version**, SPDX identifier `GPL-3.0-or-later`. The complete official text is in [`LICENSE`](LICENSE). The GPL for Detenir does not replace or relicense independent third-party components; see [`third_party_licenses/`](third_party_licenses/README.md) and [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md).
 
-Notice globale du projet : `SPDX-License-Identifier: GPL-3.0-or-later`.
-Aucun titulaire de copyright unique n’étant déclaré de manière cohérente dans
-le dépôt, cette documentation n’en invente pas.
+## After V1
 
-Les textes et notices des composants optionnels sont conservés dans
-[`third_party_licenses/`](third_party_licenses/README.md) et
-[`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md). Les outils réels
-placés localement sous `third_party/steamless/` et
-`third_party/steamautocrack/` restent ignorés par Git. Ils ne sont pas inclus
-dans le build RC normal ; seul le mode Windows local `-IncludeArrrrTools` les
-embarque pour validation. La GPL de Détenir ne remplace ni ne relicencie les
-composants tiers indépendants.
+- Game saves and Ludusavi integration.
+- Metadata V2 and IGDB or SteamGridDB providers.
+- Real Arrrr execution and validation.
+- `detenir_core/experimental/reinstall_builder`.
+- Materialization V2 and media profiles.
+- Advanced automatic repair.
+- A new Symmetry redesign.
+- Major `main.py` refactoring.
 
-## Après la V1
-
-- sauvegardes de parties et intégration Ludusavi ;
-- Metadata V2 et providers IGDB ou SteamGridDB ;
-- exécution et validation réelles d’Arrrr ;
-- `detenir_core/experimental/reinstall_builder` ;
-- Matérialisation V2 et profils de supports ;
-- réparation automatique avancée ;
-- nouvelle refonte Symmetry ;
-- grosse refactorisation de `main.py`.
-
-Ces éléments ne sont pas requis pour Détenir V1. Le `reinstall_builder` reste
-un prototype de développement séparé et non une fonction de l’application.
+These items are not required for Detenir V1. The reinstall builder remains a separate development prototype.

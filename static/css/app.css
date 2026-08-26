@@ -646,7 +646,8 @@
   .settings-group:first-of-type { border-top: 0; padding-top: 0; }
   .settings-label { font-size: 12px; font-weight: 600; margin-bottom: 8px; }
   .settings-help { font-size: 11px; color: var(--ink-soft); line-height: 1.45; margin: -3px 0 10px; }
-  .settings-group > input { width: 100%; padding: 10px 11px; border: 1px solid var(--line); background: var(--paper-raised); color: var(--ink); border-radius: var(--radius); font-size: 13px; }
+  .settings-group > input,
+  .settings-group > select { width: 100%; padding: 10px 11px; border: 1px solid var(--line); background: var(--paper-raised); color: var(--ink); border-radius: var(--radius); font-size: 13px; }
   .choice-list { display: flex; flex-direction: column; gap: 7px; }
   .choice-row, .switch-row {
     display: flex;
@@ -1294,6 +1295,7 @@
   .field input,
   .field select,
   .settings-group > input,
+  .settings-group > select,
   .console-controls input,
   .console-controls select,
   textarea,

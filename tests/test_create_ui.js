@@ -38,8 +38,8 @@ const postal = {
 };
 const renduPostal = contexte.renduSourcesExemplaire([postal], true);
 assert.match(renduPostal, /<strong>Provenance<\/strong><br>GOG — confiance moyenne/);
-assert.match(renduPostal, /<strong>Type<\/strong><br>Installation locale/);
-assert.match(renduPostal, /<strong>Emplacement<\/strong><br>\/Volumes\/Jeux\/Postal/);
+assert.match(renduPostal, /<strong>Type<\/strong><br><span data-i18n-ignore>Installation locale<\/span>/);
+assert.match(renduPostal, /<strong>Emplacement<\/strong><br><span class="path-text" data-i18n-ignore>\/Volumes\/Jeux\/Postal<\/span>/);
 assert.doesNotMatch(renduPostal, /<strong>Provenance<\/strong><br>\/Volumes/);
 assert.match(renduPostal, /<summary>Détails techniques<\/summary>/);
 for (const champ of ['source_id', 'product_id', 'confidence', 'detected_by', 'evidence']) {
@@ -60,7 +60,7 @@ const manuel = {
 };
 const renduManuel = contexte.renduSourcesExemplaire([manuel]);
 assert.match(renduManuel, /<strong>Provenance<\/strong><br>Ajout manuel/);
-assert.match(renduManuel, /<strong>Type<\/strong><br>Document/);
+assert.match(renduManuel, /<strong>Type<\/strong><br><span data-i18n-ignore>Document<\/span>/);
 
 const installateurGog = {
   id: 'source_installer_postal', name: 'setup_postal.exe', type: 'offline_installer',
@@ -68,7 +68,7 @@ const installateurGog = {
 };
 const renduInstallateur = contexte.renduSourcesExemplaire([installateurGog]);
 assert.match(renduInstallateur, /<strong>Provenance<\/strong><br>GOG — confiance élevée/);
-assert.match(renduInstallateur, /<strong>Type<\/strong><br>Installateur/);
+assert.match(renduInstallateur, /<strong>Type<\/strong><br><span data-i18n-ignore>Installateur<\/span>/);
 
 const sources = [postal, inconnue];
 const instantane = JSON.stringify(sources);

@@ -23,9 +23,10 @@ def test_about_expose_version_rc_licence_et_racine_active(tmp_path):
     assert resultat["licence"] == "Licence du projet : GNU GPL v3 ou ultérieure (GPL-3.0-or-later)"
 
 
-def test_trois_documents_about_sont_lus_depuis_la_liste_blanche(tmp_path):
+def test_quatre_documents_about_sont_lus_depuis_la_liste_blanche(tmp_path):
     assert DOCUMENTS_MARKDOWN_AIDE == {
-        "COMPRENDRE_MON_EXEMPLAIRE.md", "INSTALLATION.md", "DEVELOPPEMENT.md",
+        "COMPRENDRE_MON_EXEMPLAIRE.md", "UNDERSTANDING_YOUR_EXEMPLAR.md",
+        "INSTALLATION.md", "DEVELOPPEMENT.md",
     }
     api = Api(data_root=tmp_path / "donnees", migrate_legacy=False)
     try:

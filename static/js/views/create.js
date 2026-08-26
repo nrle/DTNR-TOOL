@@ -2,6 +2,14 @@
 
 /* Vue Créer : sélection des contenus, provenance et composition. */
 
+function traduireCreation(key, fallback, variables = {}) {
+  const value = window.DetenirI18n?.t(key, variables);
+  if (value && value !== key) return value;
+  return String(fallback).replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) => (
+    Object.prototype.hasOwnProperty.call(variables, name) ? String(variables[name]) : match
+  ));
+}
+
 function suiviMetadataCreation(draft) {
   if (!draft.metadataTouched || typeof draft.metadataTouched !== 'object') draft.metadataTouched = {};
   if (!Number.isInteger(draft.metadataGeneration)) draft.metadataGeneration = 0;
@@ -78,22 +86,22 @@ function renduMetadataCreation(plan) {
     : '';
   const metadataHorsLigne = Array.isArray(etat.errors) && etat.errors.length > 0;
   const message = etat.status === 'loading'
-    ? 'Recherche discrète dans Metadata V1…'
+    ? traduireCreation('create.metadata_search', 'Recherche discrète dans Metadata V1…')
     : etat.status === 'ambiguous'
-      ? `${etat.matches?.length || 0} candidats possibles — aucun choix automatique.`
+      ? traduireCreation('create.metadata_candidates', `${etat.matches?.length || 0} candidats possibles — aucun choix automatique.`, { count: etat.matches?.length || 0 })
       : etat.status === 'unavailable' && metadataHorsLigne
-        ? 'Metadata en ligne indisponibles — les informations locales sont conservées.'
+        ? traduireCreation('create.metadata_offline', 'Metadata en ligne indisponibles — les informations locales sont conservées.')
         : etat.status === 'unavailable'
-          ? 'Aucun résultat Metadata — continue avec les informations locales.'
+          ? traduireCreation('create.metadata_none', 'Aucun résultat Metadata — continue avec les informations locales.')
         : metadata.automatic
-          ? `Prérempli depuis ${etat.from_cache ? 'le cache Metadata' : 'Metadata V1'}.`
-          : 'Les informations locales restent prioritaires.';
+          ? traduireCreation(etat.from_cache ? 'create.metadata_prefilled_cache' : 'create.metadata_prefilled', `Prérempli depuis ${etat.from_cache ? 'le cache Metadata' : 'Metadata V1'}.`)
+          : traduireCreation('create.metadata_local', 'Les informations locales restent prioritaires.');
   return `<div class="metadata-create-summary ${etat.status === 'loading' ? 'is-loading' : ''}">
     ${cover}
     <div><div class="screen-sub">${esc(message)}</div>
       <div class="button-row" style="margin-top:8px;">
-        <button type="button" class="secondary-btn" data-enrich-metadata="create">${etat.status === 'ambiguous' ? 'Choisir un candidat' : 'Modifier les informations'}</button>
-        ${metadata.cover_data_url ? '<button type="button" class="ghost-btn" data-create-cover-remove>Retirer la cover</button>' : ''}
+        <button type="button" class="secondary-btn" data-enrich-metadata="create">${etat.status === 'ambiguous' ? traduireCreation('create.choose_candidate', 'Choisir un candidat') : traduireCreation('create.modify_information', 'Modifier les informations')}</button>
+        ${metadata.cover_data_url ? `<button type="button" class="ghost-btn" data-create-cover-remove>${traduireCreation('create.remove_cover', 'Retirer la cover')}</button>` : ''}
       </div>
     </div>
   </div>`;
@@ -110,18 +118,18 @@ function construireGroupesHTML(composants) {
     const lignes = elements.map(({ composant, index }) => `
       <div class="comp-row" data-comp-row data-comp-name="${esc(composant.nom || '')}">
         <input type="checkbox" data-comp="${index}" class="comp-check" ${composant.checked ? 'checked' : ''}/>
-        <span class="nom">${esc(composant.nom)}${composant.source_name ? `<small> — Élément : ${esc(composant.source_name)}</small>` : ''}</span>
+        <span class="nom" data-i18n-ignore>${esc(composant.nom)}${composant.source_name ? `<small> — ${esc(traduireCreation('common.item', 'Élément'))} : ${esc(composant.source_name)}</small>` : ''}</span>
         <button type="button" class="oblig-toggle ${composant.obligatoire ? 'on' : ''}" data-oblig="${index}">
           ${composant.obligatoire ? 'Obligatoire' : 'Optionnel'}
         </button>
       </div>`).join('');
     const compte = elements.length;
-    const libelleCompte = `${compte} fichier${compte > 1 ? 's' : ''}`;
+    const libelleCompte = traduireCreation(compte === 1 ? 'count.file.one' : 'count.file.many', `${compte} fichier${compte > 1 ? 's' : ''}`, { count: compte });
 
     return `
       <details class="comp-group" data-comp-group ${compte <= 8 ? 'open' : ''}>
         <summary>
-          <span class="comp-group-title">${esc(groupe.label)}</span>
+          <span class="comp-group-title">${esc(window.DetenirI18n?.t(groupe.labelKey) || groupe.label)}</span>
           <span class="comp-group-count">${libelleCompte}</span>
         </summary>
         <div class="comp-group-content">${lignes}</div>
@@ -136,26 +144,33 @@ function sourcesDuBrouillon(draft) {
 
 function libelleTypeSource(source) {
   const type = source.source_type || source.type || source.kind;
-  return ({
-    folder: 'Installation locale', local_installation: 'Installation locale', installed_game: 'Installation locale',
-    installer: 'Installateur', offline_installer: 'Installateur',
-    probable_gog_installer: 'Installateur', local_installer: 'Installateur',
-    manual: 'Document', manual_file: 'Document', unknown_executable: 'Fichier complémentaire',
-  })[type] || 'Élément local';
+  const valeurs = {
+    folder: ['source.installation', 'Installation locale'], local_installation: ['source.installation', 'Installation locale'], installed_game: ['source.installation', 'Installation locale'],
+    installer: ['source.installer', 'Installateur'], offline_installer: ['source.installer', 'Installateur'],
+    probable_gog_installer: ['source.installer', 'Installateur'], local_installer: ['source.installer', 'Installateur'],
+    manual: ['source.document', 'Document'], manual_file: ['source.document', 'Document'], unknown_executable: ['source.extra_file', 'Fichier complémentaire'],
+  };
+  const [key, fallback] = valeurs[type] || ['source.local_item', 'Élément local'];
+  return window.DetenirI18n?.t(key) || fallback;
 }
 
 function libelleProvenanceSource(source) {
   const type = source.source_type || source.type || source.kind;
   const detection = source.detected_by || source.methode;
-  if (type === 'manual' || type === 'manual_file' || detection === 'manual_add') return 'Ajout manuel';
+  if (type === 'manual' || type === 'manual_file' || detection === 'manual_add') return window.DetenirI18n?.t('source.manual') || 'Ajout manuel';
   const plateforme = String(source.platform || source.plateforme || '').trim().toLowerCase();
-  return ({ gog: 'GOG', steam: 'Steam', epic: 'Epic' })[plateforme] || 'Inconnue';
+  return ({ gog: 'GOG', steam: 'Steam', epic: 'Epic' })[plateforme] || window.DetenirI18n?.t('source.unknown') || 'Inconnue';
 }
 
 function libelleConfianceSource(source) {
   const confiance = String(source.confidence || source.confiance || '').trim().toLowerCase();
-  return ({ high: 'élevée', medium: 'moyenne', low: 'faible', unknown: 'inconnue', manual: 'manuelle' })[confiance]
-    || confiance || 'inconnue';
+  const valeur = ({
+    high: ['confidence.high', 'élevée'], medium: ['confidence.medium', 'moyenne'],
+    low: ['confidence.low', 'faible'], unknown: ['confidence.unknown', 'inconnue'],
+    manual: ['confidence.manual', 'manuelle'],
+  })[confiance];
+  if (valeur) return window.DetenirI18n?.t(valeur[0]) || valeur[1];
+  return confiance || window.DetenirI18n?.t('confidence.unknown') || 'inconnue';
 }
 
 function nomSource(source) {
@@ -164,7 +179,7 @@ function nomSource(source) {
 }
 
 function renduSourcesExemplaire(sources, supprimer = false) {
-  if (!sources.length) return '<div class="empty">Aucun élément ajouté.</div>';
+  if (!sources.length) return `<div class="empty">${traduireCreation('create.no_source', 'Aucun élément ajouté.')}</div>`;
   const plusieursElements = sources.length > 1;
   return sources.map((source, index) => {
     const detections = source.detections || source.detection || {};
@@ -179,9 +194,9 @@ function renduSourcesExemplaire(sources, supprimer = false) {
     return `<div class="pp-block">
       <div class="k">${plusieursElements ? `${index + 1}. ${esc(libelleTypeSource(source))}` : esc(libelleTypeSource(source) === 'Installation locale' ? 'Installation principale' : 'Élément principal')}</div>
       <div class="v">${esc(nomSource(source))}</div>
-      <div class="screen-sub" style="margin-top:8px;"><strong>Provenance</strong><br>${esc(provenance)} — confiance ${esc(confiance)}</div>
-      <div class="screen-sub" style="margin-top:8px;"><strong>Type</strong><br>${esc(libelleTypeSource(source))}</div>
-      <div class="screen-sub" style="margin-top:8px;"><strong>Emplacement</strong><br>${esc(source.path || source.chemin || 'Non renseigné')}</div>
+      <div class="screen-sub" style="margin-top:8px;"><strong>${esc(traduireCreation('common.provenance', 'Provenance'))}</strong><br>${esc(traduireCreation('metadata.provider_confidence', '{provider} — confiance {confidence}', { provider: provenance, confidence: confiance }))}</div>
+      <div class="screen-sub" style="margin-top:8px;"><strong>${esc(traduireCreation('common.type', 'Type'))}</strong><br><span data-i18n-ignore>${esc(libelleTypeSource(source))}</span></div>
+      <div class="screen-sub" style="margin-top:8px;"><strong>${esc(traduireCreation('common.location', 'Emplacement'))}</strong><br><span class="path-text" data-i18n-ignore>${esc(source.path || source.chemin || traduireCreation('common.not_provided', 'Non renseigné'))}</span></div>
       ${(sourceId || productId || detectedBy || preuve.length) ? `<details class="source-technical-details">
         <summary>Détails techniques</summary>
         ${sourceId ? `<div class="screen-sub"><code>source_id</code> : ${esc(sourceId)}</div>` : ''}
@@ -189,7 +204,7 @@ function renduSourcesExemplaire(sources, supprimer = false) {
         ${source.confidence || source.confiance ? `<div class="screen-sub"><code>confidence</code> : ${esc(source.confidence || source.confiance)}</div>` : ''}
         ${detectedBy ? `<div class="screen-sub"><code>detected_by</code> : ${esc(detectedBy)}</div>` : ''}
         ${preuve.length ? `<div class="screen-sub"><code>evidence</code> : ${esc(preuve.join(', '))}</div>` : ''}
-        ${(detectedBy || preuve.length) ? `<div class="screen-sub" style="margin-top:6px;"><strong>Détecté grâce à</strong>${detectedBy ? `<br>• ${esc(detectedBy)}` : ''}${preuve.map(item => `<br>• ${esc(item)}`).join('')}</div>` : ''}
+        ${(detectedBy || preuve.length) ? `<div class="screen-sub" style="margin-top:6px;"><strong>${esc(traduireCreation('create.detected_thanks', 'Détecté grâce à'))}</strong><span data-i18n-ignore>${detectedBy ? `<br>• ${esc(detectedBy)}` : ''}${preuve.map(item => `<br>• ${esc(item)}`).join('')}</span></div>` : ''}
       </details>` : ''}
       ${supprimer ? `<button type="button" class="btn-small" data-remove-source="${index}" style="margin-top:8px;">Retirer cet élément</button>` : ''}
     </div>`;
@@ -224,8 +239,8 @@ function renduElementsChoisis(sources) {
   return sources.map((source, index) => `<div class="pp-block">
     <div class="k">${plusieursElements ? `${index + 1}. ${esc(libelleTypeSource(source))}` : 'Élément choisi'}</div>
     <div class="v">${esc(nomSource(source))}</div>
-    <div class="screen-sub" style="margin-top:8px;"><strong>Type</strong><br>${esc(libelleTypeSource(source))}</div>
-    <div class="screen-sub" style="margin-top:8px;"><strong>Emplacement</strong><br>${esc(source.path || source.chemin || 'Non renseigné')}</div>
+    <div class="screen-sub" style="margin-top:8px;"><strong>${esc(traduireCreation('common.type', 'Type'))}</strong><br><span data-i18n-ignore>${esc(libelleTypeSource(source))}</span></div>
+    <div class="screen-sub" style="margin-top:8px;"><strong>${esc(traduireCreation('common.location', 'Emplacement'))}</strong><br><span class="path-text" data-i18n-ignore>${esc(source.path || source.chemin || traduireCreation('common.not_provided', 'Non renseigné'))}</span></div>
     <button type="button" class="btn-small" data-remove-source="${index}" style="margin-top:8px;">Retirer cet élément</button>
   </div>`).join('');
 }
@@ -233,9 +248,9 @@ function renduElementsChoisis(sources) {
 function resumeContenuDetecte(plan) {
   const composants = plan?.composants || [];
   const categories = COMP_GROUPS
-    .map(groupe => [groupe.label, composants.filter(composant => composant.type === groupe.key).length])
+    .map(groupe => [window.DetenirI18n?.t(groupe.labelKey) || groupe.label, composants.filter(composant => composant.type === groupe.key).length])
     .filter(([, nombre]) => nombre > 0);
-  return `<div class="screen-sub">${composants.length} fichier${composants.length > 1 ? 's' : ''} détecté${composants.length > 1 ? 's' : ''}.</div>
+  return `<div class="screen-sub">${esc(traduireCreation(composants.length === 1 ? 'count.file_detected.one' : 'count.file_detected.many', `${composants.length} fichier(s) détecté(s).`, { count: composants.length }))}</div>
     ${categories.length ? `<div class="screen-sub" style="margin-top:6px;">${categories.map(([nom, nombre]) => `${esc(nom)} : ${nombre}`).join(' · ')}</div>` : ''}`;
 }
 
@@ -261,7 +276,7 @@ function rebrancherEvenementsComposants(plan) {
     const compteur = document.getElementById('comp-selection-count');
     if (!compteur) return;
     const selectionnes = plan.composants.filter(composant => composant.checked !== false).length;
-    compteur.textContent = `${selectionnes} / ${plan.composants.length} inclus`;
+    compteur.textContent = traduireCreation('create.included', `${selectionnes} / ${plan.composants.length} inclus`, { selected: selectionnes, total: plan.composants.length });
   };
 
   document.querySelectorAll('.comp-check').forEach(element => {
@@ -277,7 +292,9 @@ function rebrancherEvenementsComposants(plan) {
       const index = Number(element.getAttribute('data-oblig'));
       plan.composants[index].obligatoire = !plan.composants[index].obligatoire;
       element.classList.toggle('on', plan.composants[index].obligatoire);
-      element.textContent = plan.composants[index].obligatoire ? 'Obligatoire' : 'Optionnel';
+      element.textContent = plan.composants[index].obligatoire
+        ? traduireCreation('create.required', 'Obligatoire')
+        : traduireCreation('create.optional', 'Optionnel');
     };
   });
 
@@ -411,7 +428,7 @@ function renderAdd() {
         ${contenuChoisi ? `<div class="section-label">${plusieursElements ? 'Contenu utilisé' : 'Élément choisi'}</div>${renduElementsChoisis(sourcesBrouillon)}${renduAjoutSource()}` : `
           <button type="button" class="secondary-btn" data-add-source="folder">Choisir un dossier</button>
           <button type="button" class="secondary-btn" data-add-source="installer">Choisir un installateur</button>`}
-        <button type="button" class="primary-btn" id="btn-analyser" ${contenuChoisi ? '' : 'disabled'}>Analyser ${plusieursElements ? 'ces éléments' : 'cet élément'}</button>
+        <button type="button" class="primary-btn" id="btn-analyser" ${contenuChoisi ? '' : 'disabled'}>${traduireCreation(plusieursElements ? 'create.analyse_many' : 'create.analyse_one', `Analyser ${plusieursElements ? 'ces éléments' : 'cet élément'}`)}</button>
       </div>
     `;
   }
@@ -439,17 +456,17 @@ function renderAdd() {
     const libellePlateforme = (source.plateforme || '').toUpperCase();
     const detailsLocaux = metaLocale ? `
       <div class="screen-sub" style="margin-top:8px;">
-        ${metaLocale.type_produit ? `<div>Type : ${esc(metaLocale.type_produit)}</div>` : ''}
+        ${metaLocale.type_produit ? `<div><span class="ui-label">${esc(traduireCreation('common.type', 'Type'))} :</span> <span data-i18n-ignore>${esc(metaLocale.type_produit)}</span></div>` : ''}
         ${metaLocale.version !== undefined ? `<div>Version : ${esc(metaLocale.version)}</div>` : ''}
-        ${languesLocales ? `<div>Langue(s) : ${esc(languesLocales)}</div>` : ''}
-        ${lancementPrincipal && lancementPrincipal.path ? `<div>Exécutable : ${esc(lancementPrincipal.path)}</div>` : ''}
+        ${languesLocales ? `<div><span class="ui-label">${esc(traduireCreation('metadata.languages_label', 'Langue(s)'))} :</span> <span data-i18n-ignore>${esc(languesLocales)}</span></div>` : ''}
+        ${lancementPrincipal && lancementPrincipal.path ? `<div><span class="ui-label">${esc(traduireCreation('metadata.executable_label', 'Exécutable'))} :</span> <span class="path-text" data-i18n-ignore>${esc(lancementPrincipal.path)}</span></div>` : ''}
         <div>Preuve : ${esc(source.preuve || 'manifeste local')}</div>
         ${empreinte ? `<div title="${esc(empreinte)}">SHA-256 : ${esc(empreinte.slice(0, 16))}…</div>` : ''}
       </div>` : '';
     const actionSource = source.plateforme === 'steam'
       ? `<button type="button" class="btn-small" data-enrich-source="${index}" style="margin-top:8px;">${metaDistante ? 'Rafraîchir les métadonnées' : 'Enrichir avec Steam'}</button>`
       : metaLocale
-        ? `<button type="button" class="btn-small" data-apply-local-source="${index}" style="margin-top:8px;">${donneesLocales.appliquees ? `Réappliquer les données ${esc(libellePlateforme)}` : `Appliquer les données ${esc(libellePlateforme)}`}</button>
+        ? `<button type="button" class="btn-small" data-apply-local-source="${index}" style="margin-top:8px;">${esc(traduireCreation(donneesLocales.appliquees ? 'create.reapply_platform_data' : 'create.apply_platform_data', donneesLocales.appliquees ? 'Réappliquer les données {platform}' : 'Appliquer les données {platform}', { platform: libellePlateforme }))}</button>
            <div class="screen-sub" style="margin-top:6px;">Information locale vérifiée — aucun appel réseau.</div>`
         : '<div class="screen-sub" style="margin-top:6px;">Aucune métadonnée exploitable dans le manifeste.</div>';
     return `
@@ -490,7 +507,7 @@ function renderAdd() {
       <button type="button" class="back" id="btn-back-add">← Retour</button>
       ${renduEtapesCreation('composition')}
       <h2 class="screen-title">Construire l'exemplaire</h2>
-      <div class="screen-sub">${plan.composants.length} fichiers détectés depuis ${sourcesComposition.length || 1} élément${(sourcesComposition.length || 1) > 1 ? 's' : ''}.</div>
+      <div class="screen-sub">${traduireCreation((sourcesComposition.length || 1) > 1 ? 'create.detected_from.many' : 'create.detected_from.one', `${plan.composants.length} fichiers détectés depuis ${sourcesComposition.length || 1} élément${(sourcesComposition.length || 1) > 1 ? 's' : ''}.`, { files: plan.composants.length, sources: sourcesComposition.length || 1 })}</div>
       <div class="screen-sub" style="margin-top:4px;">${moteurLocalConnecte ? 'Moteur local connecté' : 'Mode navigateur — moteur local non connecté'}</div>
       ${plan.alerte_drm ? `<div class="notice" style="margin:0 0 14px;">${esc(plan.alerte_drm)}</div>` : ''}
 
@@ -525,7 +542,7 @@ function renderAdd() {
 
       <div class="section-label">Composition</div>
       ${groups ? `<div class="comp-search"><label for="f-comp-search">Rechercher un fichier</label><input id="f-comp-search" type="search" placeholder="Nom du fichier…" autocomplete="off"/></div>` : ''}
-      ${groups ? `<div class="comp-toolbar"><span class="comp-toolbar-count" id="comp-selection-count">${selectionnes} / ${plan.composants.length} inclus</span><button type="button" id="btn-comp-include-all">Tout inclure</button><button type="button" id="btn-comp-exclude-all">Tout exclure</button></div>` : ''}
+      ${groups ? `<div class="comp-toolbar"><span class="comp-toolbar-count" id="comp-selection-count">${traduireCreation('create.included', `${selectionnes} / ${plan.composants.length} inclus`, { selected: selectionnes, total: plan.composants.length })}</span><button type="button" id="btn-comp-include-all">Tout inclure</button><button type="button" id="btn-comp-exclude-all">Tout exclure</button></div>` : ''}
       ${groups || '<div class="screen-sub">Aucun composant détecté.</div>'}
 
       <button type="button" class="primary-btn" id="btn-validate">Construire l'exemplaire</button>
@@ -595,7 +612,7 @@ function attachCreateEvents(api) {
         // vers l'écran de progression. Le bouton empêche simplement un double clic.
         btnAnalyser.disabled = true;
         const libelleInitial = btnAnalyser.textContent;
-        btnAnalyser.textContent = 'Analyse en cours…';
+        btnAnalyser.textContent = traduireCreation('progress.analysis', 'Analyse en cours…');
         try {
           const operation = await api.demarrer_analyse_sources(state.draft.sources);
           const plan = await suivreOperation(operation);
@@ -655,7 +672,7 @@ function attachCreateEvents(api) {
         if (!source) return;
         const rafraichir = !!source.enrichissement;
         button.disabled = true;
-        button.textContent = 'Consultation des métadonnées…';
+        button.textContent = traduireCreation('progress.metadata', 'Consultation des métadonnées…');
         await prochainRendu();
         try {
           const resultat = await api.enrichir_source(
@@ -702,7 +719,7 @@ function attachCreateEvents(api) {
           plan.source = 'Epic Games Store (métadonnées du manifeste local appliquées)';
         }
         donneesLocales.appliquees = true;
-        toast(`Données ${String(source.plateforme || '').toUpperCase()} appliquées`);
+        toast(traduireCreation('create.platform_data_applied', 'Données {platform} appliquées', { platform: String(source.plateforme || '').toUpperCase() }));
         render();
       };
     });

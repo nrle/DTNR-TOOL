@@ -13,6 +13,13 @@ function createBrowserApi() {
     }];
   }
   return {
+    get_locales: async () => {
+      const [fr, en] = await Promise.all([
+        fetch('locales/fr.json').then(response => response.json()),
+        fetch('locales/en.json').then(response => response.json()),
+      ]);
+      return { fr, en };
+    },
     get_console_entries: async (afterId = 0, limit = 200, level = null, category = null) => {
       const borne = Math.min(Math.max(Number(limit) || 200, 1), 500);
       const entries = state.demoConsoleEntries.filter(entree =>
@@ -226,7 +233,7 @@ function createBrowserApi() {
     ouvrir_dossier_exemplaire: async () => ({ succes: true }),
     ouvrir_document_exemplaire: async () => ({ succes: true }),
     lire_document_exemplaire: async (id, document) => ({ succes: false, erreur: `Le lecteur interne est indisponible en mode navigateur (${document}).` }),
-    lire_document_aide: async document => ({ succes: false, erreur: `L’aide intégrée nécessite l’application locale Détenir (${document}).` }),
+    lire_document_aide: async document => ({ succes: false, erreur: window.DetenirI18n?.t('browser.help_required', { document }) || `L’aide intégrée nécessite l’application locale Détenir (${document}).` }),
     get_recuperations_demarrage: async () => [],
     reanalyser_recuperations: async () => [],
     ouvrir_emplacement_recuperation: async () => ({ succes: false, erreur: 'Indisponible en mode navigateur.' }),

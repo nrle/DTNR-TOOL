@@ -158,8 +158,8 @@ const vueMaterialiser = mainScript.slice(mainScript.indexOf('function renderMate
 assert.match(vueMaterialiser, /Note de support prévue/);
 assert.match(vueMaterialiser, /Information uniquement — ne modifie ni la destination ni la copie/);
 assert.match(mainScript, /function presentationStatutOutilTiers/);
-for (const statutOutil of ['Non configuré', 'Chemin configuré · fichier absent', 'Fichier trouvé · exécutable Windows · Wine requis', 'Compatible \/ prêt', 'Version non vérifiée']) {
-  assert.match(mainScript, new RegExp(statutOutil));
+for (const statutOutil of ['third_party.not_configured', 'third_party.file_missing', 'third_party.windows_wine', 'third_party.ready', 'third_party.version_unverified']) {
+  assert.match(mainScript, new RegExp(statutOutil.replace('.', '\\.')));
 }
 assert.match(mainScript, /state\.thirdPartyStatus = statut/);
 assert.match(apiScript, /publier_staging_outil_tiers/);
@@ -211,9 +211,10 @@ assert.match(css, /@media \(max-width: 700px\)/);
 assert.match(css, /@media \(max-width: 500px\)/);
 
 // Le vocabulaire visible ne confond jamais provenance et chemin local.
-assert.match(interfaceComplete, /<strong>Provenance<\/strong>/);
-assert.match(interfaceComplete, /<strong>Type<\/strong>/);
-assert.match(interfaceComplete, /<strong>Emplacement<\/strong>/);
+assert.match(createScript, /common\.provenance/);
+assert.match(createScript, /common\.type/);
+assert.match(createScript, /common\.location/);
+assert.match(createScript, /data-i18n-ignore/);
 assert.doesNotMatch(interfaceComplete, /Analyse des sources impossible/);
 assert.doesNotMatch(interfaceComplete, /Consultation de la source/);
 

@@ -7,6 +7,7 @@ import subprocess
 import shutil
 import tempfile
 import html
+import json
 import platform
 from pathlib import Path
 
@@ -59,6 +60,7 @@ from detenir_core.version import APP_LICENSE_STATUS, APP_NAME, APP_RELEASE_STATU
 DOCUMENTS_MARKDOWN_EXEMPLAIRE = frozenset({"PASSEPORT.md", "JOURNAL.md"})
 DOCUMENTS_MARKDOWN_AIDE = frozenset({
     "COMPRENDRE_MON_EXEMPLAIRE.md",
+    "UNDERSTANDING_YOUR_EXEMPLAR.md",
     "INSTALLATION.md",
     "DEVELOPPEMENT.md",
 })
@@ -1266,6 +1268,21 @@ class Api:
         except Exception as e:
             print(f"❌ [API] Erreur get_parametres : {e}", flush=True)
             return {}
+
+    def get_locales(self):
+        """Charge une seule fois les catalogues locaux autorisés pour le frontend."""
+        try:
+            dossier = (resolve_resource_root() / "static" / "locales").resolve()
+            resultat = {}
+            for langue in ("fr", "en"):
+                chemin = (dossier / f"{langue}.json").resolve()
+                if chemin.parent != dossier:
+                    raise ValueError("Catalogue de langue non autorisé.")
+                resultat[langue] = json.loads(chemin.read_text(encoding="utf-8"))
+            return resultat
+        except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as erreur:
+            print(f"❌ [API] Erreur get_locales : {erreur}", flush=True)
+            return {"erreur": str(erreur)}
 
     def sauvegarder_parametres(self, parametres):
         try:

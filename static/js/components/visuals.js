@@ -45,7 +45,7 @@
 
   function brand(options = {}) {
     const compact = Boolean(options.compact);
-    const tagline = options.tagline === false ? '' : (options.tagline || 'Mes jeux m’appartiennent vraiment.');
+    const tagline = options.tagline === false ? '' : (options.tagline || global.DetenirI18n?.t('brand.tagline') || 'Mes jeux m’appartiennent vraiment.');
     const logoUrl = options.logoUrl || BRAND_LOGO_URL;
     return `<span class="brand-lockup${compact ? ' brand-lockup-compact' : ''}">
       <span class="brand-mark" aria-hidden="true">
@@ -88,7 +88,8 @@
     }
     const provenance = options.provenance ? `<span>${echapper(options.provenance)}</span>` : '';
     const fitClass = isPortraitCover(options) ? ' is-portrait-cover' : ' is-safe-contain';
-    return `<div class="game-cover-placeholder game-cover-artwork${fitClass}" data-context-cover><img src="${echapper(source)}" alt="Cover de ${echapper(titre || 'ce jeu')}" decoding="async">${provenance}</div>`;
+    const alt = global.DetenirI18n?.t('visual.cover_alt', { title: titre || 'ce jeu' }) || `Cover de ${titre || 'ce jeu'}`;
+    return `<div class="game-cover-placeholder game-cover-artwork${fitClass}" data-context-cover><img src="${echapper(source)}" alt="${echapper(alt)}" decoding="async">${provenance}</div>`;
   }
 
   function cacheKey(source) {

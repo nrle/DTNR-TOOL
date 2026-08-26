@@ -35,9 +35,11 @@ def dossier_physique(type_composant, version=STRUCTURE_VERSION):
 
 
 def lire_moi(titre):
-    """Document d'accueil bref, autonome et protégé par le tagmanifest."""
+    """Document d'accueil bilingue, autonome et protégé par le tagmanifest."""
     titre = str(titre or "cet Exemplaire")
-    return f"""# Bienvenue dans l’Exemplaire — {titre}
+    return f"""# Lire cet Exemplaire / Understanding this Exemplar
+
+## Français — {titre}
 
 Les fichiers préservés se trouvent dans `data/` : le jeu dans `Jeu/`, les
 documents dans `Documentation/`, les visuels dans `Médias/`, et les éventuels
@@ -50,4 +52,19 @@ intégrité : ne les supprimez pas et ne les renommez pas.
 `PASSEPORT.md` décrit le contenu et ses sources. `JOURNAL.md` retrace les
 opérations durables. Pour contrôler l’Exemplaire, ouvrez Détenir puis utilisez
 « Vérifier l’exemplaire ».
+
+## English — {titre}
+
+Preserved files are under `data/`: the game in `Jeu/`, documents in
+`Documentation/`, media in `Médias/`, and optional additions in `Bonus/` or
+`Mods/`. Only folders that contain selected material are present. These stable
+physical names do not depend on the Détenir interface language.
+
+This folder follows the BagIt archival format. `bagit.txt`, `bag-info.txt`,
+`manifest-*.txt`, and `tagmanifest-*.txt` are used to verify its integrity: do
+not delete or rename them.
+
+`PASSEPORT.md` describes the content and its sources. `JOURNAL.md` records
+durable operations. To check this Exemplar, open Détenir and choose “Check
+exemplar”.
 """
