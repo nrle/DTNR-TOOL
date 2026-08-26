@@ -5,13 +5,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from wsgiref.util import setup_testing_defaults
 
 from detenir_core.diagnostic_demarrage import (
     DependancesManquantesError,
     diagnostiquer_environnement,
     verifier_dependances_obligatoires,
 )
-from main import Api
+from main import Api, creer_application_web
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +70,20 @@ class ReleaseReadinessTests(unittest.TestCase):
         self.assertIn("fenetre_principale.events.closing += api.confirmer_fermeture_si_operation", source)
         self.assertIn("Une opération est encore en cours", source)
 
+    def test_embedded_web_app_serves_index_at_root(self):
+        environnement = {}
+        setup_testing_defaults(environnement)
+        environnement["PATH_INFO"] = "/"
+        statut = []
+
+        def demarrer_reponse(code, _entetes, _exc_info=None):
+            statut.append(code)
+
+        contenu = b"".join(creer_application_web()(environnement, demarrer_reponse))
+
+        self.assertEqual(statut, ["200 OK"])
+        self.assertIn(b"<!DOCTYPE html>", contenu)
+
     def test_smoke_script_uses_only_a_temporary_root(self):
         with tempfile.TemporaryDirectory() as temporaire:
             racine_interdite = Path(temporaire) / "ne-pas-toucher"
@@ -93,6 +108,8 @@ class ReleaseReadinessTests(unittest.TestCase):
         icon_windows = PROJECT_ROOT / "assets" / "windows" / "detenir.ico"
         icon_linux = PROJECT_ROOT / "assets" / "linux" / "detenir.png"
         build_script = (PROJECT_ROOT / "scripts" / "build_macos.sh").read_text(encoding="utf-8")
+        requirements = (PROJECT_ROOT / "requirements.txt").read_text(encoding="utf-8")
+        build_requirements = (PROJECT_ROOT / "requirements-build.txt").read_text(encoding="utf-8")
         build_windows = (PROJECT_ROOT / "scripts" / "build_windows.ps1").read_text(encoding="utf-8")
         build_windows_standard = build_windows.split("if ($IncludeArrrrTools)", 1)[0]
         main_source = (PROJECT_ROOT / "main.py").read_text(encoding="utf-8")
@@ -101,10 +118,14 @@ class ReleaseReadinessTests(unittest.TestCase):
         self.assertEqual(icon_linux.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(icon_macos.read_bytes()[:4], b"icns")
         self.assertEqual(icon_windows.read_bytes()[:4], b"\x00\x00\x01\x00")
-        self.assertIn('--icon "assets/macos/detenir.icns"', build_script)
+        self.assertIn('--icon "assets/branding/detenir-logo.png"', build_script)
         self.assertIn('--add-data "assets/branding/detenir-logo.png:assets/branding"', build_script)
         self.assertNotIn('--add-data "assets:assets"', build_script)
         self.assertIn('--add-data "LICENSE:."', build_script)
+        self.assertIn('--osx-bundle-identifier "com.nrle.detenir"', build_script)
+        self.assertIn("CFBundleShortVersionString $APP_VERSION", build_script)
+        self.assertIn("bottle==0.13.4", requirements)
+        self.assertIn("Pillow>=10,<12", build_requirements)
         self.assertIn("--onedir", build_script)
         self.assertNotIn("third_party/", build_script)
         self.assertNotIn("data/", build_script)

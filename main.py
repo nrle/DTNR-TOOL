@@ -24,6 +24,7 @@ except DependancesManquantesError as erreur:
     raise SystemExit(1) from erreur
 
 import webview
+import bottle
 from detenir_core.analyseur import analyser
 from detenir_core.constructeur import TransactionExemplaire, construire_bag
 from detenir_core.modeles import Component, CompositionPlan, Source
@@ -290,6 +291,10 @@ class Api:
                         self._console_window = None
 
                 url = Path(resolve_html_path()).resolve().as_uri() + "#console-externe"
+                if webview.windows:
+                    url_principale = webview.windows[0].get_current_url()
+                    if url_principale:
+                        url = url_principale.split("#", 1)[0] + "#console-externe"
                 fenetre = webview.create_window(
                     title="Console Détenir",
                     url=url,
@@ -1789,6 +1794,19 @@ def resolve_html_path():
     return 'static/index.html'
 
 
+def creer_application_web():
+    """Sert l'interface avec une route d'accueil explicite et reproductible."""
+    racine_static = Path(resolve_html_path()).resolve().parent
+    application = bottle.Bottle()
+
+    @application.route('/')
+    @application.route('/<file:path>')
+    def servir_interface(file='index.html'):
+        return bottle.static_file(file, root=str(racine_static))
+
+    return application
+
+
 if __name__ == '__main__':
     try:
         api = Api()
@@ -1807,10 +1825,9 @@ if __name__ == '__main__':
         )
         webview.start(debug=False)
     else:
-        html_path = resolve_html_path()
         fenetre_principale = webview.create_window(
             title='Détenir',
-            url=html_path,
+            url=creer_application_web(),
             js_api=api,
             width=540,
             height=820,

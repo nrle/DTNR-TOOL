@@ -1,3 +1,4 @@
 # Runtime V1 validé sur macOS avec Python 3.9.6.
 pywebview==6.2.1
+bottle==0.13.4
 bagit==1.9.0
