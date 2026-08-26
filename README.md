@@ -1,15 +1,15 @@
-# Détenir - 1.0.0-rc.1
+# Détenir - 1.0.0
 
 Detenir is a local game-preservation application. Its central object is the **Durable Personal Exemplar**: a self-contained, documented, verifiable and restorable BagIt folder, with no account or cloud service.
 
-> Status: Release Candidate `1.0.0-rc.1`. V1 features are frozen. The macOS arm64 build is technically validated; Windows and Linux builds are not qualified because no working test machine is currently available for either platform.
+> Status: stable `1.0.0`. Détenir V1 is released with an officially qualified macOS arm64 build. The application is designed to support Windows and Linux, and can be run from source on those platforms, but they are not yet officially qualified and no official binaries are provided for them in this release.
 
 ## Quick start
 
 - [macOS, Windows and Linux installation](docs/INSTALLATION.md)
 - [Understanding my Exemplar](docs/UNDERSTANDING_YOUR_EXEMPLAR.md)
-- [Release Candidate manual checklist](docs/VALIDATION_RC.md)
-- [Building and validating RC candidates](docs/BUILD_RC.md)
+- [V1 manual validation checklist](docs/VALIDATION_RC.md)
+- [Building and validating V1 artifacts](docs/BUILD_RC.md)
 - [Developer documentation](docs/DEVELOPPEMENT.md)
 - [Changelog](CHANGELOG.md)
 
@@ -21,7 +21,7 @@ The macOS build was technically validated on 26 August 2026 with macOS 15.7.3 on
 
 This validation does not make the current artifact ready for unrestricted public download: it is not signed with an Apple Developer ID and is not notarized. A Developer ID Application signature, hardened runtime, notarization and Gatekeeper validation remain necessary for normal public distribution. An unsigned build can still be used for private testing with the expected macOS warning.
 
-Windows and Linux are **not technically qualified for this RC**. Their source code and Windows packaging script remain available, but no Windows executable or Linux package is claimed as validated. Contributors with suitable machines may follow the platform checklist before a future release changes this status.
+Windows and Linux are **not technically qualified for this release**. Their source code and Windows packaging script remain available, but no Windows executable or Linux package is claimed as validated. Contributors with suitable machines may follow the platform checklist before a future release changes this status.
 
 ## What Detenir does today
 
@@ -99,7 +99,7 @@ The viewer polls incrementally every 750 ms and supports filtering, searching, p
 
 ### Experimental Arrrr
 
-Arrrr is an optional CLI integration, disabled by default and limited to Steamless and SteamAutoCrack. The normal RC build includes neither tool. A Windows PyInstaller mode reserved for local tests can include copies under `third_party/`; it is not a redistributable artifact until exact licenses are audited. Real tools have not been validated; automated tests use controlled fake executables only. No tool, including a version query, runs at startup.
+Arrrr is an optional CLI integration, disabled by default and limited to Steamless and SteamAutoCrack. The normal V1 build includes neither tool. A Windows PyInstaller mode reserved for local tests can include copies under `third_party/`; it is not a redistributable artifact until exact licenses are audited. Real tools have not been validated; automated tests use controlled fake executables only. No tool, including a version query, runs at startup.
 
 Explicit runs operate on a staging copy, reject links and special files, verify SHA-256 differences, use Detenir's write lock and require confirmation. See [the Arrrr documentation](docs/ARRRR_EXPERIMENTAL.md) and [third-party notices](docs/THIRD_PARTY_NOTICES.md).
 
@@ -146,7 +146,7 @@ python -m pip install -r requirements.txt
 python scripts\diagnostic_environment.py
 ```
 
-V1 is pinned to `pywebview==6.2.1`, `bottle==0.13.4` and `bagit==1.9.0`. Python 3.9.6 on macOS is the environment actually validated; Python 3.9 through 3.13 is the candidate range for the RC. Python 3.14 remains to be tested.
+V1 is pinned to `pywebview==6.2.1`, `bottle==0.13.4` and `bagit==1.9.0`. Python 3.9.6 on macOS is the environment actually validated; Python 3.9 through 3.13 is the intended source-runtime range. Python 3.14 remains to be tested.
 
 ## Run Detenir
 

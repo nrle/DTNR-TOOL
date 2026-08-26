@@ -2,6 +2,33 @@
 
 Les changements notables de Détenir sont documentés dans ce fichier.
 
+## 1.0.0
+
+Première version stable de Détenir.
+
+### Fonctions principales
+
+- création transactionnelle d’Exemplaires Personnels Durables au format BagIt ;
+- Bibliothèque locale, Fiche Exemplaire, Passeport, Journal et documentation intégrée ;
+- Metadata, sélection explicite, covers et cache hors ligne ;
+- contrôles d’intégrité, audits, rapports et diagnostic expurgé ;
+- versions complètes ou dédupliquées et restauration transactionnelle ;
+- matérialisation vers une copie vérifiée ;
+- Maintenance, exports, sauvegarde des index et récupération après interruption ;
+- interface française et anglaise avec anglais par défaut ;
+- thèmes Sable, Clair, Sombre et Symmetry ;
+- stockage utilisateur natif, migration vérifiée et verrou mono-instance.
+
+### Qualification et limites connues
+
+- macOS arm64 est le seul build officiellement qualifié pour cette version ;
+- Windows et Linux sont disponibles depuis les sources mais ne sont pas qualifiés,
+  et aucun binaire officiel n’est fourni pour ces plateformes ;
+- le build macOS est actuellement non signé et non notarisé, avec avertissement
+  Gatekeeper attendu ;
+- Arrrr reste expérimental, désactivé par défaut et absent du build normal ;
+- Metadata V2 et les sauvegardes de parties sont reportées après la V1.
+
 ## 1.0.0-rc.1
 
 Première Release Candidate de la V1 fonctionnellement gelée.

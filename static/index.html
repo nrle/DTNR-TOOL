@@ -1029,10 +1029,10 @@ function renderAbout() {
     <button type="button" class="back" data-back="parametres">← Paramètres</button>
     <div class="page-kicker">Application locale de préservation</div>
     <h2 class="screen-title">${esc(DetenirI18n.t('about.title'))}</h2>
-    <div class="screen-sub">${esc(info.nom || 'Détenir')} ${esc(info.version || '1.0.0-rc.1')}</div>
+    <div class="screen-sub">${esc(info.nom || 'Détenir')} ${esc(info.version || '1.0.0')}</div>
     <div class="about-facts">
-      ${UI.keyValue('Version', esc(info.version || '1.0.0-rc.1'))}
-      ${UI.keyValue('Statut', esc(info.statut || 'Release Candidate'))}
+      ${UI.keyValue('Version', esc(info.version || '1.0.0'))}
+      ${UI.keyValue('Statut', esc(info.statut || 'Stable'))}
       ${UI.keyValue('Emplacement des données', esc(info.dossier_donnees || 'Indisponible'), 'location')}
     </div>
     <div class="notice about-license">${esc(info.licence || 'Licence du projet : GNU GPL v3 ou ultérieure (GPL-3.0-or-later)')}</div>

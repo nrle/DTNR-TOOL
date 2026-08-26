@@ -1,4 +1,4 @@
-# Construire les candidats Détenir 1.0.0-rc.1
+# Construire l’artefact Détenir 1.0.0
 
 Les builds doivent partir d’un checkout propre et d’un environnement virtuel
 neuf. Ne placer aucune donnée utilisateur dans le dépôt. La migration réelle
@@ -23,7 +23,7 @@ résolues par PyInstaller. Il n’ajoute ni `data/` ni `third_party/`.
 Validation courte :
 
 1. lancer l’application depuis Finder ;
-2. vérifier « À propos » : `Détenir 1.0.0-rc.1` et `Release Candidate` ;
+2. vérifier « À propos » : `Détenir 1.0.0` et `Stable` ;
 3. vérifier l’icône, les trois documents intégrés et la licence ;
 4. confirmer l’utilisation de `~/Library/Application Support/Detenir` ;
 5. vérifier le refus d’une seconde instance ;
@@ -50,7 +50,7 @@ pywebview, bagit et les dépendances résolues. Aucun Python utilisateur ne doit
 être nécessaire pour lancer `dist\Détenir\Détenir.exe`.
 
 Validation courte : WebView2, À propos/version, `%LOCALAPPDATA%\Detenir`,
-verrou mono-instance, chemins Unicode, icône, puis checklist RC complète.
+verrou mono-instance, chemins Unicode, icône, puis checklist V1 complète.
 
 ## Windows — bundle local de test Arrrr
 
@@ -68,6 +68,6 @@ toutes leurs dépendances.
 
 ## Linux
 
-Pour cette RC : **support expérimental / lancement depuis les sources**. Aucun
+Pour cette V1 : **support expérimental / lancement depuis les sources**. Aucun
 packaging Linux complexe n’est préparé avant validation réelle de GTK/WebKit ou
 Qt sur une distribution cible.

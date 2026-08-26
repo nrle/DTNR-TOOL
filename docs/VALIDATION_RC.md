@@ -1,4 +1,4 @@
-# Checklist manuelle — Détenir 1.0.0-rc.1
+# Checklist manuelle — Détenir 1.0.0
 
 Utiliser une copie de test et une racine dédiée avec `DETENIR_DATA_DIR`. Ne pas
 utiliser les données personnelles réelles pour simuler une corruption.
@@ -49,7 +49,7 @@ utiliser les données personnelles réelles pour simuler une corruption.
       index, pas les Exemplaires ni des parties de jeux.
 - [ ] Examiner les récupérations sans action destructive imprévue.
 
-## macOS — validation réelle reportée
+## macOS — validation fonctionnelle effectuée
 
 - [ ] Installer les dépendances dans un environnement vierge, puis exécuter
       `zsh scripts/build_macos.sh`.
@@ -73,7 +73,7 @@ utiliser les données personnelles réelles pour simuler une corruption.
 - [ ] Fermer normalement, effectuer un second lancement depuis Finder et
       confirmer la persistance de la bibliothèque.
 
-## Windows — validation réelle reportée
+## Windows — validation réelle non effectuée
 
 - [ ] Depuis Windows 64 bits, exécuter `scripts\build_windows.ps1` et contrôler
       le dossier `dist\Détenir\` obtenu sans prétendre valider un build croisé.

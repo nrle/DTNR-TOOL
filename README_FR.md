@@ -1,25 +1,45 @@
-# Détenir — 1.0.0-rc.1
+# Détenir — 1.0.0
 
 Détenir est une application locale de préservation de jeux. Son objet central
 est l’**Exemplaire Personnel Durable** : un dossier BagIt autonome, documenté,
 contrôlable et restaurable, sans compte ni service cloud.
 
-> Statut : Release Candidate `1.0.0-rc.1`. Les fonctions V1 sont gelées ; les
-> builds réels macOS/Windows et leur validation restent à effectuer. Linux
-> demeure expérimental et se lance depuis les sources.
+> Statut : version stable `1.0.0`. Détenir V1 est publiée avec un build macOS
+> arm64 officiellement qualifié. L’application est conçue pour Windows et
+> Linux et peut y être lancée depuis les sources, mais ces plateformes ne sont
+> pas encore officiellement qualifiées et aucun binaire officiel n’y est
+> fourni pour cette version.
 
 ## Commencer rapidement
 
 - [Installation macOS, Windows et Linux](docs/INSTALLATION.md)
 - [Comprendre mon Exemplaire](docs/COMPRENDRE_MON_EXEMPLAIRE.md)
-- [Checklist manuelle Release Candidate](docs/VALIDATION_RC.md)
-- [Construire et valider les candidats RC](docs/BUILD_RC.md)
+- [Checklist manuelle V1](docs/VALIDATION_RC.md)
+- [Construire et valider les artefacts V1](docs/BUILD_RC.md)
 - [Documentation développeur](docs/DEVELOPPEMENT.md)
 - [Changelog](CHANGELOG.md)
 
 La V1 permet de créer, documenter, vérifier, versionner, restaurer et
 matérialiser des Exemplaires. Elle ne sauvegarde pas les parties de jeux, ne
 répare pas automatiquement tous les fichiers et ne fournit aucun outil Arrrr.
+
+## État de qualification des plateformes
+
+Le build macOS a été techniquement validé le 26 août 2026 sous macOS 15.7.3
+sur Apple Silicon (arm64). L’application `Détenir.app` démarre depuis Terminal
+et Finder, sert son interface sans erreur HTTP, utilise l’anglais par défaut,
+persiste le choix FR/EN et les thèmes, et réussit les parcours essentiels de
+création, audit, version, matérialisation, redémarrage et mono-instance. Le
+bundle normal ne contient ni données utilisateur ni outils Arrrr.
+
+Le build macOS publié dans cet état n’est ni signé avec un Developer ID Apple,
+ni notarisé. Gatekeeper peut donc afficher un avertissement. Une signature
+Developer ID Application, le hardened runtime, la notarisation et la validation
+Gatekeeper restent nécessaires pour une distribution publique sans friction.
+
+Windows et Linux ne sont **pas techniquement qualifiés pour cette version**.
+Les sources et le script de build Windows restent disponibles, mais aucun
+binaire Windows ou Linux officiel n’est fourni ou présenté comme validé.
 
 ## Ce que Détenir fait aujourd’hui
 
@@ -248,7 +268,7 @@ de `JOURNAL.md`, qui documente durablement l’histoire d’un Exemplaire.
 ### Arrrr expérimental
 
 Arrrr est une intégration CLI optionnelle, désactivée par défaut et limitée à
-Steamless et SteamAutoCrack. Le build RC normal n’embarque aucun de ces outils.
+Steamless et SteamAutoCrack. Le build V1 normal n’embarque aucun de ces outils.
 Un mode PyInstaller Windows explicitement réservé aux tests locaux peut inclure
 les copies installées sous `third_party/`; il ne constitue pas un artefact
 redistribuable avant audit des licences exactes. Les outils réels ne sont pas
@@ -333,9 +353,10 @@ python -m pip install -r requirements.txt
 python scripts\diagnostic_environment.py
 ```
 
-Le runtime V1 est figé sur `pywebview==6.2.1` et `bagit==1.9.0`. Python 3.9.6
-sur macOS est l’environnement réellement validé ; Python 3.9 à 3.13 est la
-plage candidate à qualifier pour la Release Candidate. Python 3.14 n’est pas
+Le runtime V1 est figé sur `pywebview==6.2.1`, `bottle==0.13.4` et
+`bagit==1.9.0`. Python 3.9.6 sur macOS est l’environnement réellement validé ;
+Python 3.9 à 3.13 est la plage prévue pour l’exécution depuis les sources.
+Python 3.14 n’est pas
 déclaré incompatible, mais reste à tester avec pywebview correctement installé.
 
 ## Lancer Détenir
@@ -361,9 +382,10 @@ zsh scripts/build_macos.sh
 ```
 
 Le script utilise PyInstaller, inclut `static/` et `docs/`, et produit
-`dist/Détenir.app`. L’application générée n’est actuellement ni signée, ni
-notarisée, ni validée comme artefact RC. Une signature Apple Developer reste
-nécessaire avant une distribution publique.
+`dist/Détenir.app`. Cette application arm64 est techniquement validée sur le
+Mac de développement. Elle n’est actuellement ni signée ni notarisée ; une
+signature Developer ID Apple et la notarisation restent nécessaires pour une
+distribution publique sans avertissement Gatekeeper.
 
 Un script candidat Windows est également préparé :
 
@@ -552,7 +574,7 @@ node --check static/js/views/create.js
 node --check static/js/views/console.js
 ```
 
-À l’état actuel, la suite compte **259 tests pytest**, dont **239 sont aussi
+À l’état actuel, la suite compte **260 tests pytest**, dont **240 sont aussi
 découverts par unittest**. Elle couvre notamment BagIt,
 construction transactionnelle, validations, provenance, audits, versions,
 restauration, matérialisation vérifiée, Console mémoire, sanitisation,
@@ -586,7 +608,7 @@ Les textes et notices des composants optionnels sont conservés dans
 [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md). Les outils réels
 placés localement sous `third_party/steamless/` et
 `third_party/steamautocrack/` restent ignorés par Git. Ils ne sont pas inclus
-dans le build RC normal ; seul le mode Windows local `-IncludeArrrrTools` les
+dans le build V1 normal ; seul le mode Windows local `-IncludeArrrrTools` les
 embarque pour validation. La GPL de Détenir ne remplace ni ne relicencie les
 composants tiers indépendants.
 

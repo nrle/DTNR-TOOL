@@ -19,7 +19,7 @@ def test_about_expose_version_rc_licence_et_racine_active(tmp_path):
     assert resultat["version"] == APP_VERSION
     assert resultat["statut"] == APP_RELEASE_STATUS
     assert resultat["dossier_donnees"] == str((tmp_path / "donnees").resolve())
-    assert resultat["statut"] == "Release Candidate"
+    assert resultat["statut"] == "Stable"
     assert resultat["licence"] == "Licence du projet : GNU GPL v3 ou ultérieure (GPL-3.0-or-later)"
 
 

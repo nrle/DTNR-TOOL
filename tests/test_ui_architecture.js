@@ -177,7 +177,7 @@ assert.match(mainScript, /bytes_freed/);
 // Bonus V1 : support local, informations de version et états vides explicites.
 assert.match(mainScript, /function renderAbout/);
 assert.match(mainScript, /À propos de Détenir/);
-assert.match(mainScript, /Détenir.*1\.0\.0-rc\.1/);
+assert.match(mainScript, /Détenir.*1\.0\.0/);
 assert.match(mainScript, /Licence du projet : GNU GPL v3 ou ultérieure \(GPL-3\.0-or-later\)/);
 assert.match(mainScript, /data-help-document="INSTALLATION\.md"/);
 assert.match(mainScript, /data-help-document="DEVELOPPEMENT\.md"/);

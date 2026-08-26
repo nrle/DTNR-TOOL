@@ -8,7 +8,7 @@ n’a pas accepté l’avertissement puis activé un outil individuel.
 
 Le périmètre actuel est volontairement fermé à Steamless et SteamAutoCrack.
 `innoextract` et tout troisième outil sont hors de cette intégration. Le build
-RC normal ne distribue aucun binaire Arrrr et Détenir n’en réimplémente pas le
+V1 normal ne distribue aucun binaire Arrrr et Détenir n’en réimplémente pas le
 fonctionnement.
 
 Pour préparer un bundle de validation sous Windows :

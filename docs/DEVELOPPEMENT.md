@@ -96,8 +96,8 @@ La source canonique de version du runtime Python est `APP_VERSION` dans
 Metadata l’utilisent directement. Le titre du `README.md` et le fallback de
 démonstration dans `static/js/api.js` restent des miroirs documentaires à
 mettre à jour lors d’un changement de release. Les tags historiques incluent
-`V.0.3` et `V.0.3.1`. La version préparée est désormais `1.0.0-rc.1` ; aucun
-tag ne doit être créé avant validation des artefacts candidats.
+`V.0.3` et `V.0.3.1`. La version préparée est désormais `1.0.0` ; aucun tag ne
+doit être créé avant examen du build final, de son hash et des notes de version.
 
 Détenir est placé sous `GPL-3.0-or-later`; le texte officiel est `LICENSE` à la
 racine. Cette licence ne remplace pas les licences propres aux dépendances ou

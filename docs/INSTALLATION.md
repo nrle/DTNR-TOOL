@@ -3,10 +3,10 @@
 ## Versions et dépendances
 
 La V1 requiert Python 3.9 au minimum. L’environnement effectivement validé est
-macOS avec Python 3.9.6, pywebview 6.2.1 et bagit 1.9.0.
+macOS avec Python 3.9.6, pywebview 6.2.1, bottle 0.13.4 et bagit 1.9.0.
 
-Python 3.9 à 3.13 constitue la plage candidate recommandée pour la validation
-Release Candidate. Cela ne signifie pas que toutes ces versions ont déjà été
+Python 3.9 à 3.13 constitue la plage prévue pour l’exécution depuis les
+sources. Cela ne signifie pas que toutes ces versions ont déjà été
 testées sur chaque OS. Python 3.14 n’est pas déclaré incompatible : le problème
 Windows observé était l’absence du module `webview`, donc une installation de
 dépendances incorrecte. Il reste à qualifier avec pywebview sur une vraie
@@ -15,6 +15,7 @@ machine Windows.
 Les dépendances obligatoires sont :
 
 - `pywebview==6.2.1` pour la fenêtre native et le pont JavaScript/Python ;
+- `bottle==0.13.4` pour le serveur local de l’interface ;
 - `bagit==1.9.0` pour créer et vérifier les Exemplaires BagIt.
 
 Arrrr, Wine, .NET/Mono et les exécutables tiers sont optionnels. Aucun n’est
@@ -57,9 +58,9 @@ utiliser une distribution Python autonome, par exemple celle de python.org ou
 Homebrew, puis recréer le `.venv`.
 
 Le script `zsh scripts/build_macos.sh` utilise PyInstaller et produit
-`dist/Détenir.app`. Il inclut l’interface et la documentation, mais ce build est
-encore expérimental : il n’est ni signé, ni notarisé, ni validé comme artefact
-de distribution Release Candidate.
+`dist/Détenir.app`. Le build arm64 a été qualifié fonctionnellement sur macOS
+15.7.3. Il n’est toutefois ni signé avec un Developer ID Apple ni notarisé ;
+Gatekeeper peut donc afficher un avertissement.
 
 ## Windows
 
@@ -96,13 +97,13 @@ n’est pas disponible. `pywebview` installe également sa dépendance Windows
 `pythonnet` via `requirements.txt`.
 
 Détenir utilise un verrou natif : une deuxième instance visant la même racine
-est refusée proprement. Les builds Windows ne sont pas encore produits par le
-dépôt ; le lancement depuis les sources est la procédure RC actuelle.
+est refusée proprement. Les builds Windows ne sont pas encore qualifiés ; le
+lancement depuis les sources est la procédure disponible pour cette V1.
 
 Le script candidat `scripts/build_windows.ps1` prépare un dossier PyInstaller
 contenant `Détenir.exe`, `static/`, `docs/`, le branding et les dépendances
-collectées. Il doit être exécuté **sur Windows** : il n’a pas été validé depuis
-macOS et ne constitue pas encore un artefact RC certifié.
+collectées. Il doit être exécuté **sur Windows** : aucun build Windows n’a été
+qualifié pour cette V1 et aucun binaire officiel n’est fourni.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
@@ -119,7 +120,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -IncludeArrrr
 ```
 
 Le script refuse ce mode si les exécutables principaux sont absents et inclut
-également `third_party_licenses/`. Ce bundle de test n’est pas un artefact RC
+également `third_party_licenses/`. Ce bundle de test n’est pas un artefact V1
 redistribuable tant que ses composants exacts n’ont pas été audités.
 
 ## Linux

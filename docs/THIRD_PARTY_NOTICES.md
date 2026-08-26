@@ -5,7 +5,7 @@ projet Détenir ne remplace pas celle de ces composants.
 
 ## Détenir
 
-- Version préparée : `1.0.0-rc.1`
+- Version publiée : `1.0.0`
 - Licence : GNU GPL version 3 ou ultérieure
 - Identifiant SPDX : `GPL-3.0-or-later`
 - Texte complet : `LICENSE`
@@ -27,7 +27,7 @@ et les éléments de branding) sont inclus dans les builds sous
 ## Outils optionnels non distribués par défaut
 
 Wine, dotnet et `innoextract` ne sont pas embarqués par les scripts PyInstaller.
-Steamless et SteamAutoCrack ne sont pas inclus dans le build RC normal. Le mode
+Steamless et SteamAutoCrack ne sont pas inclus dans le build V1 normal. Le mode
 Windows `-IncludeArrrrTools` peut embarquer les copies locales uniquement pour
 les futurs tests réels ; un tel bundle ne doit pas être publié avant audit des
 versions exactes et de toutes leurs dépendances.
@@ -39,8 +39,8 @@ versions exactes et de toutes leurs dépendances.
 - Licence conservée : `third_party_licenses/steamless.LICENSE`
 - Texte de référence local : CC BY-NC-ND 4.0 ; ses restrictions non commerciales
   et sans modification interdisent de considérer le bundle de test comme un
-  artefact RC publiable sans vérification juridique de la version exacte.
-- Fourni par le build RC normal : non
+  artefact V1 publiable sans vérification juridique de la version exacte.
+- Fourni par le build V1 normal : non
 - Inclusion possible : build Windows local `-IncludeArrrrTools`
 - Modifié par Détenir : non
 - État : intégration expérimentale, outil réel non validé
@@ -53,7 +53,7 @@ versions exactes et de toutes leurs dépendances.
 - Texte de référence local : licence MIT. Le dossier local contient également
   des composants Goldberg et des ressources annexes dont les licences doivent
   être inventoriées séparément avant toute redistribution.
-- Fourni par le build RC normal : non
+- Fourni par le build V1 normal : non
 - Inclusion possible : build Windows local `-IncludeArrrrTools`
 - Modifié par Détenir : non
 - État : intégration expérimentale, outil réel non validé

@@ -50,8 +50,8 @@ function createBrowserApi() {
     get_about: async () => ({
       succes: true,
       nom: 'Détenir',
-      version: '1.0.0-rc.1',
-      statut: 'Release Candidate',
+      version: '1.0.0',
+      statut: 'Stable',
       dossier_donnees: 'Données locales du navigateur',
       licence: 'Licence du projet : GNU GPL v3 ou ultérieure (GPL-3.0-or-later)',
     }),
@@ -244,7 +244,7 @@ function createBrowserApi() {
     },
     get_diagnostic: async () => ({
       succes: true, exemplaires_indexes: state.items.length, recuperations_a_examiner: 0,
-      version_python: 'navigateur', version_detenir: '1.0.0-rc.1',
+      version_python: 'navigateur', version_detenir: '1.0.0',
       systeme: { nom: 'Navigateur', version: '', architecture: '' },
     }),
     preparer_materialisation: async () => ({
