@@ -12,8 +12,3 @@ build/
 dist/
 *.spec
 
-# Outils tiers installés localement (conserver leur documentation suivie).
-third_party/steamless/*
-!third_party/steamless/README.md
-third_party/steamautocrack/*
-!third_party/steamautocrack/README.md
