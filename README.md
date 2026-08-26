@@ -2,7 +2,7 @@
 
 Detenir is a local game-preservation application. Its central object is the **Durable Personal Exemplar**: a self-contained, documented, verifiable and restorable BagIt folder, with no account or cloud service.
 
-> Status: Release Candidate `1.0.0-rc.1`. V1 features are frozen; real macOS and Windows builds and their validation are still pending. Linux remains experimental and runs from source.
+> Status: Release Candidate `1.0.0-rc.1`. V1 features are frozen. The macOS arm64 build is technically validated; Windows and Linux builds are not qualified because no working test machine is currently available for either platform.
 
 ## Quick start
 
@@ -14,6 +14,14 @@ Detenir is a local game-preservation application. Its central object is the **Du
 - [Changelog](CHANGELOG.md)
 
 V1 can create, document, verify, version, restore and materialize Exemplars. It does not back up game saves, automatically repair every file, or provide any Arrrr tool.
+
+## Platform qualification status
+
+The macOS build was technically validated on 26 August 2026 with macOS 15.7.3 on Apple Silicon (arm64). The packaged `Détenir.app` starts from Terminal and Finder, serves its interface without an HTTP error, defaults to English, persists FR/EN and theme settings, and completes the core creation, audit, version, materialization, restart and single-instance workflows. The normal bundle contains neither user data nor Arrrr tools.
+
+This validation does not make the current artifact ready for unrestricted public download: it is not signed with an Apple Developer ID and is not notarized. A Developer ID Application signature, hardened runtime, notarization and Gatekeeper validation remain necessary for normal public distribution. An unsigned build can still be used for private testing with the expected macOS warning.
+
+Windows and Linux are **not technically qualified for this RC**. Their source code and Windows packaging script remain available, but no Windows executable or Linux package is claimed as validated. Contributors with suitable machines may follow the platform checklist before a future release changes this status.
 
 ## What Detenir does today
 
@@ -138,7 +146,7 @@ python -m pip install -r requirements.txt
 python scripts\diagnostic_environment.py
 ```
 
-V1 is pinned to `pywebview==6.2.1` and `bagit==1.9.0`. Python 3.9.6 on macOS is the environment actually validated; Python 3.9 through 3.13 is the candidate range for the RC. Python 3.14 remains to be tested.
+V1 is pinned to `pywebview==6.2.1`, `bottle==0.13.4` and `bagit==1.9.0`. Python 3.9.6 on macOS is the environment actually validated; Python 3.9 through 3.13 is the candidate range for the RC. Python 3.14 remains to be tested.
 
 ## Run Detenir
 
@@ -160,7 +168,7 @@ Detenir opens a local pywebview window, not a remote web application.
 zsh scripts/build_macos.sh
 ```
 
-The script uses PyInstaller, includes `static/` and `docs/`, and produces `dist/Détenir.app`. It is currently unsigned, not notarized and not validated as an RC artifact. An Apple Developer signature is required before public distribution.
+The script uses PyInstaller, includes `static/` and `docs/`, and produces `dist/Détenir.app`. This arm64 application is technically validated on the development Mac. It remains unsigned and not notarized; an Apple Developer ID signature and notarization are required before normal public distribution.
 
 A Windows candidate script is also prepared:
 
@@ -168,7 +176,7 @@ A Windows candidate script is also prepared:
 powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
 ```
 
-It must be executed and validated on Windows and targets `dist\Détenir\Détenir.exe`. No validated Windows build or Linux build script is provided. For a local Arrrr test bundle only:
+It targets `dist\Détenir\Détenir.exe`, but it has not been executed or validated on Windows because no working Windows test machine is currently available. No validated Windows build or Linux package is provided. For a local Arrrr test bundle only:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -IncludeArrrrTools
@@ -244,7 +252,7 @@ node tests/test_design_system.js
 node tests/test_i18n.js
 ```
 
-The current suite contains **259 pytest tests**, of which **239 are also discovered by unittest**. The seven Node suites cover the critical UI flows, Console, Markdown viewer, metadata, navigation, design system and FR/EN internationalization. See [`docs/VALIDATION_RC.md`](docs/VALIDATION_RC.md) for the manual platform checklist.
+The current suite contains **260 pytest tests**, of which **240 are also discovered by unittest**. The seven Node suites cover the critical UI flows, Console, Markdown viewer, metadata, navigation, design system and FR/EN internationalization. See [`docs/VALIDATION_RC.md`](docs/VALIDATION_RC.md) for the manual platform checklist.
 
 ## Careful use
 
