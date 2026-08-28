@@ -119,6 +119,14 @@ assert.match(themesCss, /Helvetica Neue/);
 assert.match(themesCss, /Oswald/);
 assert.match(themesCss, /Source Serif 4/);
 assert.match(themesCss, /IBM Plex Mono/);
+for (const fontFile of [
+  'Inter-VariableFont_opsz,wght.ttf',
+  'Oswald-VariableFont_wght.ttf',
+  'SourceSerif4-VariableFont_opsz,wght.ttf',
+  'IBMPlexMono-Regular.ttf',
+]) {
+  assert.match(themesCss, new RegExp(fontFile.replace(/[.]/g, '\\.')));
+}
 for (const classe of ['primary-btn', 'secondary-btn', 'ghost-btn', 'danger-btn', 'primary-action-card', 'compact-action', 'state-badge']) {
   assert.match(css, new RegExp(`\\.${classe}`));
 }
